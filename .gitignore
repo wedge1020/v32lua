@@ -51,3 +51,6 @@
 .DS_Store
 *~
 *.swp
+*.alog
+*.clog
+*.run

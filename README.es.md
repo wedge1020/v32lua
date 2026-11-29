@@ -88,7 +88,7 @@ código fuente.
   falta tener `flex`/`bison`
 * La cadena de herramientas [Vircon32 DevTools](https://github.com/vircon32/ComputerSoftware/releases) (ensamblador y `packrom`) si
   pretendes llegar completamente desde `.lua` hasta un cartucho `.v32`
-  ejecutable, más [v32sim](https://github.com/g7n-org/v32sim) si quieres
+  ejecutable, más [v32sim](https://github.com/wedge1020/v32sim) si quieres
   ejecutar o depurar el resultado (también se usa para las pruebas
   unitarias).
 
@@ -109,7 +109,7 @@ Esto compila los distintos archivos fuente y produce el binario `v32lua`
 de Vircon32 más un `.xml` de cartucho que lo acompaña. A partir de ahí,
 ensamblar y empaquetar sigue los mismos pasos que cualquier otro proyecto
 de Vircon32 (ensamblar → `packrom` → ejecutar bajo
-[v32sim](https://github.com/g7n-org/v32sim) o en el emulador oficial).
+[v32sim](https://github.com/wedge1020/v32sim) o en el emulador oficial).
 
 *Tabla de Referencia de Objetivos del Makefile*
 
@@ -120,7 +120,7 @@ de Vircon32 (ensamblar → `packrom` → ejecutar bajo
 | **`install`** | Copia `bin/v32lua` a `~/bin/bin.$(ARCH)/` si existe, si no a `~/bin/`. |
 | **`sysinstall`** | Instalación en el sistema: `bin/v32lua` en `/usr/local/bin/`, la página de manual en `/usr/local/share/man/man1/`, la biblioteca de `--#include` (`lib/*.lua`) en `/usr/local/Vircon32/v32tools/include/v32lua/` y los documentos en `/usr/local/Vircon32/v32tools/docs/v32lua/` (normalmente requiere `sudo`; `DEST_LANG=` elige el idioma de los documentos y `PREFIX=` la ubicación: ver [Instalación](#instalacion)). |
 | **`sysuninstall`** | Elimina lo que instaló `sysinstall`. |
-| **`tests`** | Ejecuta las pruebas unitarias de `testing/`: cada programa se compila, se ensambla, se empaqueta y se ejecuta en [v32sim](https://github.com/g7n-org/v32sim), y sus resultados se comparan con el bloque `EXPECTED OUTPUT` del archivo (requiere las DevTools, v32sim y `v32lua` en tu `PATH`). |
+| **`tests`** | Ejecuta las pruebas unitarias de `testing/`: cada programa se compila, se ensambla, se empaqueta y se ejecuta en [v32sim](https://github.com/wedge1020/v32sim), y sus resultados se comparan con el bloque `EXPECTED OUTPUT` del archivo (requiere las DevTools, v32sim y `v32lua` en tu `PATH`). |
 | **`asmcheck`** | Compila las pruebas y ensambla cada resultado (`.vbin`), comprobando el ensamblador generado. |
 | **`v32check`** | Como `asmcheck`, y además empaqueta cada prueba en un cartucho `.v32`. |
 | **`demos`** | Compila todas las demos bajo `demos/` (ver [Compilar las demos](#building-the-demos)). |
@@ -852,7 +852,7 @@ cada llamada.
   salida. Este archivo mapea los desplazamientos de línea relativos del
   ensamblador de Vircon32 a las líneas originales del código fuente Lua y
   a los puntos de entrada de las funciones, habilitando la depuración
-  paso a paso bajo [v32sim](https://github.com/g7n-org/v32sim).
+  paso a paso bajo [v32sim](https://github.com/wedge1020/v32sim).
 
 * **Burbujas de Ensamblador en Línea y en Bruto**: Puedes escribir
   ensamblador nativo directamente dentro de Lua usando
@@ -1211,7 +1211,7 @@ conocedor y experimentado. También es la base del propio arnés de
 pruebas unitarias del compilador: un archivo de prueba es típicamente un
 envoltorio `function main() ... end` alrededor de una secuencia de
 bloques `__rawasm__` con etiquetas `__debugN:` para establecer puntos de
-interrupción bajo [v32sim](https://github.com/g7n-org/v32sim).
+interrupción bajo [v32sim](https://github.com/wedge1020/v32sim).
 
 ---
 
@@ -1321,7 +1321,11 @@ una decisión de diseño:
   resultado con más de 24 bits significativos (`0xDEADBEEF`) se redondea.
   Ver **Operadores a nivel de bits** más arriba.
 * `string.format` como método (`("%d"):format(x)`) — use
-  `string.format(...)`.
+  `string.format(...)`; es un error de compilación, igual que cualquier
+  método de cadena distinto de `len`/`sub`/`upper`/`lower`/`rep`/`byte`/`find`/`reverse`/`gsub`
+  sobre un literal de cadena. Las bibliotecas `os`, `io`, `coroutine`,
+  `debug`, `utf8` y `package` tampoco existen: leerlas (`os.time()`, `io.write()`, `debug.traceback()`)
+  es un error de compilación, salvo que el programa defina su propia tabla con ese nombre.
 * Recolección de basura: el heap es un asignador lineal (solo reutiliza
   los bloques que deja una tabla al crecer y la cola sin usar del texto de
   un número), así que cada tabla, clausura y cadena en tiempo de ejecución

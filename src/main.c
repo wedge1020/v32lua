@@ -22,6 +22,8 @@
 
 #include "v32lua.h"
 #include "intrinsics.h"
+#include <errno.h>
+#include "pathutil.h"
 
 extern ASTNode *root_node; // Ensure your bison grammar exports the root AST node
 
@@ -56,7 +58,7 @@ static void  print_usage (const char *prog_name)
     fprintf (stdout, "  -o <file>          Output file, default name is the same as input\n");
     fprintf (stdout, "  -b                 Compiles the program as a Vircon32 BIOS, not a cartridge:\n");
     fprintf (stdout, "                     needs a 'function error_handler()' (run on a CPU hardware\n");
-    fprintf (stdout, "                     error), exactly one --#texture and at most one --#sound;\n");
+    fprintf (stdout, "                     error), exactly one --#texture and exactly one --#sound;\n");
     fprintf (stdout, "                     the XML <rom> gets type=\"bios\" and the build scripts\n");
     fprintf (stdout, "                     assemble with -b\n");
     fprintf (stdout, "  -v                 Displays additional information (verbose)\n");
@@ -285,6 +287,22 @@ static void pico8_embedded_title (const char *lua, char *out, size_t out_size)
             return;
         }
         p = eol ? eol + 1 : NULL;
+    }
+}
+
+// Creates the folders above the -o file ("-o obj/game.asm" makes obj/) the
+// first time something is about to be written there: the generated PICO-8 /
+// TIC-80 textures go beside the output too. A failure is a compile error.
+static void ensure_output_dir (const char *output_filename)
+{
+    static int done = 0;
+    if (done) return;
+    done = 1;
+    if (path_make_parent_dirs (output_filename) != 0) {
+        char *dir = path_dirname (output_filename);
+        compiler_error (ERR_INTERNAL, -1,
+            "Could not create the output folder '%s' (for '%s'): %s",
+            dir, output_filename, strerror (errno));
     }
 }
 
@@ -626,8 +644,9 @@ int  main (int  argc, char** argv)
     fclose(yyin);
 
     // --- BIOS (-b) constraints ---
-    // Same three as the Vircon32 toolchain's: a BIOS has exactly one texture,
-    // at most one sound, and an error_handler() (checked by the generator).
+    // Same three as the Vircon32 toolchain's (packrom): a BIOS has exactly one
+    // texture, exactly one sound, and an error_handler() (checked by the
+    // generator). Each is reported here at compile time, not by a failing pack.
     // Every violation is reported at once. A BIOS is always native Vircon32:
     // the PICO-8 / TIC-80 layers need their own generated textures.
     if (g_bios_mode)
@@ -642,12 +661,12 @@ int  main (int  argc, char** argv)
         }
         if (ntex != 1)
         {
-            fprintf (stderr, "Compiler Error: -b (BIOS) requires exactly one --#texture (found %d)\n", ntex);
+            fprintf (stderr, "Compiler Error: -b (BIOS) requires exactly one --#texture (found %d); packrom refuses a BIOS with no texture or with more than one\n", ntex);
             bad = 1;
         }
-        if (nsnd > 1)
+        if (nsnd != 1)
         {
-            fprintf (stderr, "Compiler Error: -b (BIOS) allows at most one --#sound (found %d)\n", nsnd);
+            fprintf (stderr, "Compiler Error: -b (BIOS) requires exactly one --#sound (found %d); packrom refuses a BIOS with no sound or with more than one\n", nsnd);
             bad = 1;
         }
         if (bad) return 1;
@@ -708,6 +727,7 @@ int  main (int  argc, char** argv)
         // a narrower question (did the user declare real tile/sprite art)
         // that no longer determines whether textures need to exist at all.
         log_stage(3, "tic80 assets parsing", verbose);
+        ensure_output_dir (output_filename);
 
         // Output name minus its extension -- only a dot in the file name
         // itself counts (`-o ./game` / `-o ../build/game` have dots in the
@@ -750,6 +770,7 @@ int  main (int  argc, char** argv)
         char *last_slash = strrchr (base_path, '/');
         if (last_dot && (!last_slash || last_dot > last_slash)) *last_dot = '\0';
 
+        ensure_output_dir (output_filename);
         char sheet_path[300], vtex_path[310];
         snprintf (sheet_path, sizeof (sheet_path), "%s_pico8", base_path);
         snprintf (vtex_path, sizeof (vtex_path), "%s.vtex", sheet_path);
@@ -858,6 +879,7 @@ int  main (int  argc, char** argv)
     log_stage(5, "emitter", verbose);
 
     // 1. Open the file specified by -o
+    ensure_output_dir (output_filename);
     FILE *asm_file  = fopen (output_filename, "w");
     if (asm_file   == NULL)
     {
@@ -876,7 +898,16 @@ int  main (int  argc, char** argv)
     if ((o_dowarnings == 1) &&
         (w_mainwait   == 1))
     {
-        compiler_warning (ERR_SEMANTIC, -1, "main(): no WAIT or ioports.gpu.sync() present");
+        int wait_status = emit_main_wait_status ();
+        if (wait_status == 1) {
+            compiler_warning (ERR_SEMANTIC, -1,
+                "main(): no WAIT or ioports.gpu.sync() found in main() or in the functions it calls");
+        } else if (wait_status == 2) {
+            compiler_warning (ERR_SEMANTIC, -1,
+                "main(): no WAIT or ioports.gpu.sync() found in main() or in the functions it calls "
+                "directly; it also calls functions through variables, tables or closures, which this "
+                "check does not follow, so this is only a note (make sure system.wait() runs every frame)");
+        }
     }
 
     // --- Artifact Notification ---

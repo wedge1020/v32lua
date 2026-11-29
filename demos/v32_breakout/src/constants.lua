@@ -18,7 +18,7 @@ BUTTON_A     = 5
 SCREEN_WIDTH    = 640
 SCREEN_HEIGHT   = 360
 HUD_HEIGHT      = 36
-FONT_CHAR_WIDTH = 8
+FONT_CHAR_WIDTH = 10   -- the BIOS font is 10x20; print() advances 10 pixels per character
 
 -- Visible gameplay bounds. The top strip is reserved for the HUD and the
 -- side strips narrow the 16:9 screen into a more traditional Breakout field.

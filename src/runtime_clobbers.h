@@ -2,7 +2,7 @@
 // The registers each runtime routine (and everything it calls) may change, as worked out
 // from src/runtime/*.s. The compiler writes them as ';@fn LABEL clobbers=...' for v32opt.
 static const struct { const char *label; const char *regs; } runtime_clobbers[] = {
-    { "__arena_check_core", "R0,R2" },
+    { "__arena_check_core", "R0,R2-R3" },
     { "__arena_check_global", "none" },
     { "__arena_check_store", "none" },
     { "__arena_mark", "R0-R2" },

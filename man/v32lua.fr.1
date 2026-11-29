@@ -1,4 +1,4 @@
-.TH V32LUA 1 "novembre 2026" "v32lua 20261126-dev" "Commandes utilisateur"
+.TH V32LUA 1 "novembre 2026" "v32lua 20261128-dev" "Commandes utilisateur"
 .SH NOM
 v32lua \- compile un sous-ensemble de Lua en assembleur Vircon32 et en XML de cartouche
 .SH SYNOPSIS
@@ -111,6 +111,7 @@ et non d'apr\(`es le nom de l'entr\('ee ; ainsi
 .B \-o
 d\('etermine aussi o\(`u se trouve le XML (sauf avec
 .BR \-\-xml\-preserve\-paths ).
+Les dossiers manquants au-dessus de la sortie sont cr\('e\('es.
 .TP
 .B \-b
 Construit une BIOS Vircon32 au lieu d'une cartouche. Le programme doit d\('efinir
@@ -723,6 +724,14 @@ enregistre la ressource dans le XML et lie aussi son nom \(`a une constante de
 compilation utilisable directement depuis Lua ; les identifiants de ressource
 sont attribu\('es dans l'ordre du source et co\(:incident, c'est garanti, avec leur
 position dans le XML g\('en\('er\('e.
+Le chemin d'un
+.B \-\-#tilemap
+est relatif au dossier du fichier source, comme ceux des textures et des sons.
+Une directive illisible est signal\('ee : un
+.BR \-\-#texture ", " \-\-#sound ", " \-\-#tilemap " ou " \-\-#include
+illisible (un chemin sans guillemets doubles, par exemple) est une erreur ; un
+.B \-\-#title
+sans texte entre guillemets, une directive sans sa valeur et un nom inconnu sont des avertissements.
 .B \-\-#include \(dqfichier.lua\(dq
 ins\(`ere textuellement un autre fichier avant l'analyse syntaxique, avec
 d\('eduplication d'inclusion unique et d\('etection de cycles. Le fichier est cherch\('e
@@ -825,8 +834,8 @@ indique
 .B type=\(dqbios\(dq
 au lieu de
 .BR type=\(dqcartridge\(dq  ;
-le reste du XML est identique. Une BIOS n\('ecessite exactement une texture et au
-plus un son.
+le reste du XML est identique. Une BIOS n\('ecessite exactement une texture et
+exactement un son (r\(`egle de packrom, v\('erifi\('ee \(`a la compilation).
 .SH SCRIPTS DE COMPILATION
 Avec le XML, \fBv32lua\fR \('ecrit les scripts de compilation traditionnels de
 Vircon32,

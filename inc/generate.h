@@ -66,6 +66,8 @@ extern bool     g_no_inline;         // --no-inline: calls are never expanded in
 void  node_function_def        (ASTNode *);
 void  node_function_pointer    (ASTNode *, int);
 void  node_identifier          (ASTNode *, int);
+void  diagnose_missing_library (ASTNode *, ASTNode *, int);   // os / io / coroutine (types.c)
+void  diagnose_string_method   (ASTNode *, ASTNode *, int);   // ("%d"):format() (types.c)
 void  node_if                  (ASTNode *);
 void  node_mod                 (ASTNode *, int);
 void  node_mul                 (ASTNode *, int);

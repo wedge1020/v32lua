@@ -10,7 +10,8 @@
 -- bounding at all. So rather than alias rand()/srand() onto
 -- math.random()/math.randomseed() and quietly change their range,
 -- these read/write ioports.rng.* directly -- exactly what the C
--- version's inline asm did.
+-- version's inline asm did. (math.random() reads and math.randomseed()
+-- seeds this same hardware register, so the two share one generator.)
 
 function rand()
     return ioports.rng.value

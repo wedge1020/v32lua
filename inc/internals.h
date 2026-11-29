@@ -23,13 +23,14 @@ static const BuiltinFunctionInfo builtin_return_counts[] = {
 };
 
 extern int  w_mainwait;
+int         emit_main_wait_status (void);   // 0 waits, 1 does not, 2 not provable (emit.c)
 
 void  compiler_error   (ErrorType, int, const char *, ...);
 void  compiler_warning (ErrorType, int, const char *, ...);
 extern bool g_suppress_warnings;
 int   get_builtin_return_count (const char *);
 char *derive_cart_title_from_filename (const char *);
-TilemapAsset *parse_tilemap_csv                   (const char *, const char *);
+TilemapAsset *parse_tilemap_csv                   (const char *, const char *, int);
 
 // ============================================================================
 // --#include preprocessing pass

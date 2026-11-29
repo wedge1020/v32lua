@@ -142,6 +142,94 @@ CARTresource *cart_resource_append_generated (CARTresource **head, CARTresource 
     return res;
 }
 
+// ---------------------------------------------------------------------------
+// Malformed --# hints
+//
+// A hint the parser below cannot read used to be dropped without a word: an
+// unquoted or single-quoted path left an empty <textures /> in the XML and
+// the NAME global undefined. Now:
+//   * --#texture / --#sound / --#tilemap / --#include that cannot be read are
+//     an ERROR (the cartridge would be broken or the code missing);
+//   * any other known hint without its value, a --#title without a quoted
+//     title, and a hint name nobody knows are WARNINGS (the hint is ignored).
+// ---------------------------------------------------------------------------
+static const char *const k_known_hints[] = {
+    "api", "p8", "rate", "p8rate", "bezel", "keyboard", "mouse", "gc", "gc-check",
+    "fast-circles", "skip-fn", "hook-fn", "bdr-step", "allow-float-as-clearcolor",
+    "version", "title", "titleopt", "no-diff-opt-title",
+    "texture", "sound", "tilemap", "include", NULL
+};
+// Hints that need a value after their name.
+static const char *const k_valued_hints[] = {
+    "api", "p8", "rate", "p8rate", "bezel", "keyboard", "mouse", "gc",
+    "skip-fn", "hook-fn", "bdr-step", "version", NULL
+};
+
+static bool hint_in_list (const char *const *list, const char *name)
+{
+    for (int i = 0; list[i] != NULL; i++) if (strcmp (list[i], name) == 0) return true;
+    return false;
+}
+
+// True when `raw` is exactly: action, whitespace, NAME, whitespace, "path"
+// with a closing double quote and a non-empty path.
+static bool hint_has_quoted_path (const char *raw)
+{
+    const char *p = raw;
+    while (*p && !isspace ((unsigned char) *p)) p++;       // action
+    while (*p && isspace ((unsigned char) *p)) p++;
+    if (*p == '\0' || *p == '"') return false;              // no NAME
+    while (*p && !isspace ((unsigned char) *p)) p++;       // NAME
+    while (*p && isspace ((unsigned char) *p)) p++;
+    if (*p != '"') return false;
+    const char *close = strchr (p + 1, '"');
+    return close != NULL && close > p + 1;
+}
+
+static void check_hint_syntax (const char *action, int tokens, const char *raw_hint)
+{
+    if (strcmp (action, "texture") == 0 || strcmp (action, "sound") == 0 ||
+        strcmp (action, "tilemap") == 0)
+    {
+        if (!hint_has_quoted_path (raw_hint)) {
+            compiler_error (ERR_SEMANTIC, yylineno,
+                "--#%s: cannot read the hint '--#%s'; expected --#%s NAME \"path\" "
+                "(a name, then the path in double quotes; single quotes and bare paths are not accepted)",
+                action, raw_hint, action);
+        }
+    }
+    else if (strcmp (action, "include") == 0)
+    {
+        compiler_error (ERR_SEMANTIC, yylineno,
+            "--#include: cannot read the hint '--#%s'; expected --#include \"file.lua\" "
+            "(the path in quotes, on a line of its own)", raw_hint);
+    }
+    else if (strcmp (action, "title") == 0 || strcmp (action, "titleopt") == 0)
+    {
+        char buf[8];
+        if (sscanf (raw_hint, "%*s \"%7[^\"]\"", buf) != 1) {
+            compiler_warning (ERR_SEMANTIC, yylineno,
+                "--#%s: expected the text in double quotes, e.g. --#%s \"My Game\"; hint ignored (got '--#%s')",
+                action, action, raw_hint);
+        }
+    }
+    else if (hint_in_list (k_known_hints, action))
+    {
+        if (tokens < 2 && hint_in_list (k_valued_hints, action)) {
+            compiler_warning (ERR_SEMANTIC, yylineno,
+                "--#%s: missing value; hint ignored", action);
+        }
+    }
+    else if (isalpha ((unsigned char) action[0]))
+    {
+        compiler_warning (ERR_SEMANTIC, yylineno,
+            "unknown hint '--#%s' ignored (known hints: api, p8, title, titleopt, version, texture, "
+            "sound, tilemap, include, rate, bezel, keyboard, mouse, gc, gc-check, fast-circles, "
+            "skip-fn, hook-fn, bdr-step, allow-float-as-clearcolor, no-diff-opt-title); "
+            "to write a plain comment, put a space after the dashes: -- #...", action);
+    }
+}
+
 ASTNode *make_node_cart_hint (const char *raw_hint)
 {
     ASTNode* node = make_node(NODE_CART_HINT);
@@ -152,6 +240,8 @@ ASTNode *make_node_cart_hint (const char *raw_hint)
 
     // Parse commands like: texture background "filename.png"
     int tokens = sscanf(raw_hint, "%63s %127s \"%255[^\"]\"", action, param1, param2);
+
+    check_hint_syntax (action, tokens, raw_hint);
 
     node->as.cart_hint.action = strdup(action);
     node->as.cart_hint.resource_id = -1;
@@ -173,9 +263,15 @@ ASTNode *make_node_cart_hint (const char *raw_hint)
 
         if (g_cli_api_set) {
             // --api on the command line wins over the source's own hint
-        } else if (strcmp(api_name, "pico8") != 0 && strcmp(api_name, "tic80") != 0) {
-            compiler_error(ERR_SEMANTIC, -1, "Unknown API: %s. Use 'pico8' or 'tic80'", api_name);
+        } else if (strcmp(api_name, "pico8") != 0 && strcmp(api_name, "tic80") != 0 &&
+                   strcmp(api_name, "vircon32") != 0 && strcmp(api_name, "native") != 0 &&
+                   strcmp(api_name, "v32") != 0) {
+            compiler_error(ERR_SEMANTIC, yylineno, "--#api: unknown API '%s'. Use pico8, tic80 or vircon32 "
+                           "(native and v32 also work, as for --api)", api_name);
         } else {
+            // the same spellings --api takes: native / v32 mean vircon32
+            if (strcmp(api_name, "native") == 0 || strcmp(api_name, "v32") == 0)
+                snprintf(api_name, sizeof(api_name), "vircon32");
             apply_api_mode(api_name);
         }
         node->as.cart_hint.value = strdup(api_name);
@@ -365,7 +461,7 @@ ASTNode *make_node_cart_hint (const char *raw_hint)
             }
         }
 
-        TilemapAsset *asset = parse_tilemap_csv (param2, param1);
+        TilemapAsset *asset = parse_tilemap_csv (param2, param1, yylineno);
         if (tilemaps_tail != NULL) { tilemaps_tail->next = asset; } else { tilemaps_head = asset; }
         tilemaps_tail = asset;
 

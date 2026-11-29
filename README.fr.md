@@ -87,7 +87,7 @@ modification du code source.
   réellement besoin de `flex`/`bison`
 * La chaîne d'outils [Vircon32 DevTools](https://github.com/vircon32/ComputerSoftware/releases) (assembleur et `packrom`) si vous comptez
   aller jusqu'au bout, du `.lua` à une cartouche `.v32` exécutable, plus
-  [v32sim](https://github.com/g7n-org/v32sim) si vous souhaitez exécuter ou
+  [v32sim](https://github.com/wedge1020/v32sim) si vous souhaitez exécuter ou
   déboguer le résultat (également utilisé pour les tests unitaires).
 
 **Compiler le Compilateur**
@@ -106,7 +106,7 @@ Ceci compile les différents fichiers sources et produit le binaire
 fichier `.asm` Vircon32 accompagné d'un `.xml` de cartouche. À partir de
 là, l'assemblage et l'empaquetage suivent les mêmes étapes que n'importe
 quel autre projet Vircon32 (assembler → `packrom` → exécuter sous
-[v32sim](https://github.com/g7n-org/v32sim) ou sur l'émulateur officiel).
+[v32sim](https://github.com/wedge1020/v32sim) ou sur l'émulateur officiel).
 
 *Tableau de Référence des Cibles du Makefile*
 
@@ -117,7 +117,7 @@ quel autre projet Vircon32 (assembler → `packrom` → exécuter sous
 | **`install`** | Copie `bin/v32lua` dans `~/bin/bin.$(ARCH)/` si ce répertoire existe, sinon dans `~/bin/`. |
 | **`sysinstall`** | Installation système : `bin/v32lua` dans `/usr/local/bin/`, la page de manuel dans `/usr/local/share/man/man1/`, la bibliothèque de `--#include` (`lib/*.lua`) dans `/usr/local/Vircon32/v32tools/include/v32lua/` et les documents dans `/usr/local/Vircon32/v32tools/docs/v32lua/` (nécessite généralement `sudo` ; `DEST_LANG=` choisit la langue des documents et `PREFIX=` l'emplacement : voir [Installation](#installation)). |
 | **`sysuninstall`** | Supprime ce que `sysinstall` a installé. |
-| **`tests`** | Exécute les tests unitaires de `testing/` : chaque programme est compilé, assemblé, empaqueté et exécuté sur [v32sim](https://github.com/g7n-org/v32sim), et ses résultats sont comparés au bloc `EXPECTED OUTPUT` du fichier (nécessite les DevTools, v32sim et `v32lua` dans votre `PATH`). |
+| **`tests`** | Exécute les tests unitaires de `testing/` : chaque programme est compilé, assemblé, empaqueté et exécuté sur [v32sim](https://github.com/wedge1020/v32sim), et ses résultats sont comparés au bloc `EXPECTED OUTPUT` du fichier (nécessite les DevTools, v32sim et `v32lua` dans votre `PATH`). |
 | **`asmcheck`** | Compile les tests et assemble chaque résultat (`.vbin`), ce qui vérifie l'assembleur généré. |
 | **`v32check`** | Comme `asmcheck`, et empaquette en plus chaque test dans une cartouche `.v32`. |
 | **`demos`** | Compile toutes les démos sous `demos/` (voir [Compiler les démos](#building-the-demos)). |
@@ -865,7 +865,7 @@ couvre chaque appel.
   l'assembleur de sortie. Ce fichier associe les décalages de lignes
   relatifs de l'assembleur Vircon32 aux lignes du code source Lua
   d'origine et aux points d'entrée des fonctions, permettant un débogage
-  pas à pas sous [v32sim](https://github.com/g7n-org/v32sim).
+  pas à pas sous [v32sim](https://github.com/wedge1020/v32sim).
 
 * **Bulles d'Assembleur en Ligne et Brut** : Vous pouvez écrire de
   l'assembleur natif directement dans Lua en utilisant
@@ -1229,7 +1229,7 @@ d'assembleur les plus avertis et expérimentés. C'est également la base du
 propre harnais de tests unitaires du compilateur : un fichier de test est
 typiquement un enveloppement `function main() ... end` autour d'une
 séquence de blocs `__rawasm__` avec des étiquettes `__debugN:` pour poser
-des points d'arrêt sous [v32sim](https://github.com/g7n-org/v32sim).
+des points d'arrêt sous [v32sim](https://github.com/wedge1020/v32sim).
 
 ---
 
@@ -1341,7 +1341,11 @@ attente d'une décision de conception :
   résultat de plus de 24 bits significatifs (`0xDEADBEEF`) est arrondi.
   Voir **Opérateurs bit à bit** ci-dessus.
 * `string.format` comme méthode (`("%d"):format(x)`) — utilisez
-  `string.format(...)`.
+  `string.format(...)` ; c'est une erreur de compilation, comme toute méthode
+  de chaîne autre que `len`/`sub`/`upper`/`lower`/`rep`/`byte`/`find`/`reverse`/`gsub`
+  sur un littéral de chaîne. Les bibliothèques `os`, `io`, `coroutine`,
+  `debug`, `utf8` et `package` n'existent pas non plus : les lire (`os.time()`, `io.write()`, `debug.traceback()`)
+  est une erreur de compilation, sauf si le programme définit sa propre table de ce nom.
 * Le ramasse-miettes : le tas est un allocateur linéaire (il ne réutilise
   que les blocs laissés par une table qui grandit et la fin inutilisée du
   texte d'un nombre), donc chaque

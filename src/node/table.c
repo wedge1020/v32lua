@@ -431,6 +431,8 @@ static void generate_table_operand (ASTNode *expr, int t_reg)
 
 void  node_table_get (ASTNode *node, int  dest_reg)
 {
+    diagnose_missing_library (node->as.table_get.table_expr, node->as.table_get.key, node->line_number);
+
     // 1. Attempt hardware intrinsic read directly into dest_reg
     if (try_emit_table_get_intrinsic(node->as.table_get.table_expr,
                                      node->as.table_get.key,

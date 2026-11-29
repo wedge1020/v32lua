@@ -28,8 +28,8 @@ Run `v32lua --help` for every option; the common ones:
 
 | Option | Effect |
 |---|---|
-| `-o FILE` | Output assembly file. |
-| `-b` | Build a Vircon32 **BIOS** instead of a cartridge: needs `function error_handler()` (run by the console on a CPU hardware error), exactly one `--#texture` and at most one `--#sound`; the XML gets `<rom type="bios">` and the build scripts get `v32lua -b` / `assemble -b`. Native vircon32 API only. |
+| `-o FILE` | Output assembly file. Missing folders above it are created (`-o obj/game.asm` makes `obj/`). |
+| `-b` | Build a Vircon32 **BIOS** instead of a cartridge: needs `function error_handler()` (run by the console on a CPU hardware error), exactly one `--#texture` and exactly one `--#sound` (packrom's rule, checked at compile time); the XML gets `<rom type="bios">` and the build scripts get `v32lua -b` / `assemble -b`. Native vircon32 API only. |
 | `-g` | Also write `FILE.debug`, mapping assembly lines to Lua lines (for v32sim). |
 | `-w` | No warnings. |
 | `-v` | Show the compiler's stages as it runs. |
@@ -72,9 +72,9 @@ reads as cartridge settings. Put them at the top of the file.
 | `--#version "1.2"` | Cartridge version. |
 | `--#texture NAME "path/image.png"` | Adds a texture. `NAME` becomes a global holding its texture number (0, 1, 2, … in order). |
 | `--#sound NAME "path/sound.wav"` | Adds a sound. `NAME` holds its sound number (0, 1, 2, …). |
-| `--#tilemap NAME "path/map.csv"` | Embeds a tile map in the program (see [API.md](API.md#tilemap-tilemap)). |
+| `--#tilemap NAME "path/map.csv"` | Embeds a tile map in the program (see [API.md](API.md#tilemap-tilemap)). The path is relative to the folder of the source file you compile, like the texture and sound paths (not to the current directory). |
 | `--#include "file.lua"` | Inserts another source file here. |
-| `--#api "pico8"` / `"tic80"` | Chooses a compatibility API. |
+| `--#api "pico8"` / `"tic80"` / `"vircon32"` | Chooses the API, with the same values as `--api` (`native` and `v32` also mean `vircon32`). |
 | `--#p8 "cart.p8"` | PICO-8: use the sprites, flags and map of a `.p8` file. |
 | `--#rate 22050`, `--#bezel off`, `--#fast-circles`, `--#keyboard 2`, `--#mouse 3`, `--#gc arena`, `--#gc-check` | Same as the command-line options, which take precedence. |
 | `--#allow-float-as-clearcolor` | Same as the command-line option. |
@@ -101,6 +101,21 @@ end
 ```
 
 The resource names are set before `init()` or `main()` runs.
+
+**A hint the compiler cannot read is reported, never dropped silently.**
+Paths and titles need **double quotes**: `--#texture bg "bg.png"`, not
+`--#texture bg bg.png` or `--#texture bg 'bg.png'`.
+
+* A `--#texture`, `--#sound`, `--#tilemap` or `--#include` that cannot be read is
+  an **error** (the cartridge would be missing a resource, its numbers shifted,
+  or code would be missing):
+  `--#texture: cannot read the hint '--#texture bg 'bg.png''; expected --#texture NAME "path" (a name, then the path in double quotes; single quotes and bare paths are not accepted)`.
+* A `--#title`/`--#titleopt` without quoted text, a hint that needs a value and
+  has none (`--#rate`), and an unknown hint name are **warnings**, and the hint
+  is ignored: `--#title: expected the text in double quotes, e.g. --#title "My Game"; hint ignored`,
+  `--#rate: missing value; hint ignored`, `unknown hint '--#foo' ignored (known hints: ...)`.
+  To write a plain comment that starts with dashes and a hash, put a space
+  after the dashes (`-- #...`); `--###...` banners are not reported.
 
 ## 3. The cartridge XML
 
@@ -174,7 +189,7 @@ source and you want the XML there.
 
 With `-b` (a BIOS build) the `<rom>` element says `type="bios"` instead of
 `type="cartridge"`; the rest of the XML is the same. A BIOS needs exactly one
-`--#texture` and at most one `--#sound`.
+`--#texture` and exactly one `--#sound` (the rule of `packrom`; v32lua checks it when compiling).
 
 ## 4. Convert the assets, assemble and pack
 
@@ -191,7 +206,7 @@ packrom obj/game.xml -o bin/game.v32
 ```
 
 `bin/game.v32` runs in the Vircon32 emulator or
-[v32sim](https://github.com/g7n-org/v32sim). Sounds must be 44100 Hz
+[v32sim](https://github.com/wedge1020/v32sim). Sounds must be 44100 Hz
 16-bit stereo WAV files for `wav2vircon`.
 
 PICO-8 and TIC-80 carts need no assets of their own: the compiler writes
@@ -359,7 +374,7 @@ SOMETHING OLDER (--gc-check)`, with the value's address, the container's
 address (0 = a global) and where the arena starts. It checks stores into
 globals, writes to upvalues, every table store (`t[k]=v`, `t.k=v`,
 constructors, `rawset`, `table.insert`, PICO-8 `add()`, ...; both value and
-key) and `setmetatable`. It does not check locals of outer functions, and
+key) and `setmetatable`. It checks against every open arena, not just the innermost: an outer-arena value stored into a global (or an older table) while an inner arena is open is reported too, and the address shown is the start of the arena the value belongs to. It does not check locals of outer functions, and
 numbers, booleans, nil, string literals and plain (non-closure) functions
 always pass. It adds a call to each such store (about 9% more cycles in a
 table-heavy PICO-8 cart), so it is meant for development builds.

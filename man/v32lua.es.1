@@ -1,4 +1,4 @@
-.TH V32LUA 1 "noviembre de 2026" "v32lua 20261126-dev" "Comandos de usuario"
+.TH V32LUA 1 "noviembre de 2026" "v32lua 20261128-dev" "Comandos de usuario"
 .SH NOMBRE
 v32lua \- compila un subconjunto de Lua a ensamblador de Vircon32 y XML de cartucho
 .SH SINOPSIS
@@ -110,6 +110,7 @@ no a partir del nombre de la entrada, as\('i que
 .B \-o
 controla tambi\('en d\('onde queda el XML (salvo con
 .BR \-\-xml\-preserve\-paths ).
+Las carpetas que falten por encima de la salida se crean.
 .TP
 .B \-b
 Construye una BIOS de Vircon32 en lugar de un cartucho. El programa debe definir
@@ -716,6 +717,14 @@ registra el recurso en el XML y adem\('as vincula su nombre a una constante de
 tiempo de compilaci\('on utilizable directamente desde Lua; los identificadores
 de recurso se asignan en el orden del c\('odigo fuente y se garantiza que
 coinciden con su posici\('on en el XML generado.
+La ruta de un
+.B \-\-#tilemap
+es relativa a la carpeta del archivo fuente, como las de texturas y sonidos.
+Una directiva ilegible se avisa: un
+.BR \-\-#texture ", " \-\-#sound ", " \-\-#tilemap " o " \-\-#include
+ilegible (una ruta sin comillas dobles, por ejemplo) es un error; un
+.B \-\-#title
+sin texto entre comillas, una directiva sin su valor y un nombre desconocido son avisos.
 .B \-\-#include \(dqarchivo.lua\(dq
 inserta textualmente otro archivo antes del an\('alisis sint\('actico, con
 deduplicaci\('on de inclusi\('on \('unica y detecci\('on de ciclos. El archivo se busca
@@ -818,8 +827,8 @@ dice
 .B type=\(dqbios\(dq
 en lugar de
 .BR type=\(dqcartridge\(dq ;
-el resto del XML es igual. Una BIOS necesita exactamente una textura y como
-m\('aximo un sonido.
+el resto del XML es igual. Una BIOS necesita exactamente una textura y
+exactamente un sonido (regla de packrom, comprobada al compilar).
 .SH SCRIPTS DE COMPILACI\('ON
 Junto con el XML, \fBv32lua\fR escribe los scripts de compilaci\('on tradicionales de
 Vircon32,

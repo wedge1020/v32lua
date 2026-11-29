@@ -574,6 +574,14 @@ void  node_function_call (ASTNode *node, int  dest_reg)
         }
     }
 
+    if (node->as.call.target->type == NODE_TABLE_GET) {
+        // os.time(), io.write(...), coroutine.create(...), ("%d"):format(...)
+        ASTNode *tg = node->as.call.target;
+        diagnose_missing_library (tg->as.table_get.table_expr, tg->as.table_get.key, node->line_number);
+        if (node->as.call.is_method_call)
+            diagnose_string_method (tg->as.table_get.table_expr, tg->as.table_get.key, node->line_number);
+    }
+
     if (node->as.call.target->type == NODE_IDENTIFIER) {
         func_name = node->as.call.target->as.id.name;
         target_sym = resolve_symbol(func_name);

@@ -1,4 +1,4 @@
-.TH V32LUA 1 "November 2026" "v32lua 20261126-dev" "User Commands"
+.TH V32LUA 1 "November 2026" "v32lua 20261128-dev" "User Commands"
 .SH NAME
 v32lua \- compile a subset of Lua to Vircon32 assembly and cartridge XML
 .SH SYNOPSIS
@@ -110,6 +110,9 @@ not from the input filename, so
 also controls where the XML lands (unless
 .B \-\-xml\-preserve\-paths
 is given).
+Folders that do not exist above
+.I output.asm
+are created.
 .TP
 .B \-b
 Build a Vircon32 BIOS instead of a cartridge. The program must define
@@ -709,6 +712,15 @@ hint both registers the resource in the XML and binds its name to a
 compile-time constant usable directly from Lua; resource IDs are
 assigned in source order and are guaranteed to match their position
 in the generated XML.
+A
+.BR \-\-#tilemap
+path is read relative to the folder of the source file, like the texture
+and sound paths.
+A hint that cannot be read is reported: an unreadable
+.BR \-\-#texture ", " \-\-#sound ", " \-\-#tilemap " or " \-\-#include
+(a path without double quotes, for instance) is an error; a
+.B \-\-#title
+without quoted text, a hint without its value and an unknown hint name are warnings.
 .B \-\-#include \(dqfile.lua\(dq
 textually splices another file in before parsing, with include-once
 deduplication and cycle detection. The file is looked for next to the
@@ -809,8 +821,8 @@ element says
 .B type=\(dqbios\(dq
 instead of
 .BR type=\(dqcartridge\(dq ;
-the rest of the XML is the same. A BIOS needs exactly one texture and at
-most one sound.
+the rest of the XML is the same. A BIOS needs exactly one texture and
+exactly one sound (the rule of packrom, checked at compile time).
 .SH BUILD SCRIPTS
 Along with the XML, \fBv32lua\fR writes the traditional Vircon32 build scripts,
 .I Make.sh

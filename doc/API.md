@@ -146,6 +146,18 @@ functions instead (see [PICO8.md](PICO8.md) and [TIC80.md](TIC80.md)).
 Not available: `printf`, `pcall`/`error`/`assert`, `select`, `next`,
 `string.match`/`gmatch`, `os.*`, `io.*`, `coroutine.*`.
 
+Reading `os`, `io` or `coroutine` (`os.time()`, `io.write(...)`,
+`coroutine.create(...)`) is a **compile error**
+(`'os.time' is not supported: v32lua has no 'os' library (...)`), and so is a
+string method other than `len`, `sub`, `upper`, `lower`, `rep`, `byte`, `find`,
+`reverse` and `gsub` on a string literal (`("%d"):format(x)`:
+`string method ':format()' is not supported ...`; use `string.format(...)`).
+A program that defines its own `os`, `io` or `coroutine` (a global assigned
+anywhere, a local, a parameter) is not affected, and the same holds under
+`--api pico8` / `--api tic80`. The other missing functions are not diagnosed:
+a call to an undeclared function (`foo()`) is an error, but reading a field
+of an unknown table gives `nil`.
+
 ### ioports.\* — every hardware port
 
 Each property reads or writes one Vircon32 I/O port directly (`IN`/`OUT`),
@@ -176,7 +188,7 @@ R = read, W = write.
 | `ioports.gpu.hotX`, `hotY` | `GPU_RegionHotSpotX/Y` | R/W | int | Region hotspot: the point placed at `gpu.x, gpu.y`. Set after `minX/minY`. |
 | `ioports.gpu.x`, `y` | `GPU_DrawingPointX/Y` | R/W | int | Screen position of the next draw. |
 | `ioports.gpu.scaleX`, `scaleY` | `GPU_DrawingScaleX/Y` | R/W | float | Scale for zoomed draws. |
-| `ioports.gpu.angle` | `GPU_DrawingAngle` | R/W | float | Angle for rotated draws, in radians. |
+| `ioports.gpu.angle` | `GPU_DrawingAngle` | R/W | float | Angle for rotated draws, in radians, clockwise on screen. |
 | `ioports.gpu.bgcolor` | `GPU_ClearColor` | R/W | color | Color used by `clear()`. |
 | `ioports.gpu.multiply` | `GPU_MultiplyColor` | R/W | color | Color every draw is multiplied by (`0xFFFFFFFF` = unchanged). |
 | `ioports.gpu.blending` | `GPU_ActiveBlending` | R/W | int | Blending mode number (alpha `0x20`, add `0x21`, subtract `0x22`); or call `ioports.gpu.blending("add")`. |
@@ -600,7 +612,7 @@ or a raw region index) at pixel position `(x, y)`.
 | `region_id` | required | GPU region index (`GPU_SelectedRegion`) |
 | `x`, `y` | required | top-left draw position, `GPU_DrawingPointX/Y` |
 | `scale_x`, `scale_y` | `1.0` | independent X/Y scale factors |
-| `angle_deg` | `0` | rotation, **degrees**, counter-clockwise; converted to radians internally (console's `GPU_DrawingAngle` is radians) |
+| `angle_deg` | `0` | rotation, in **degrees**, **clockwise** on screen (90 turns the top of the sprite toward the right), around the region's hotspot; `spr()` converts it to radians for the console's `GPU_DrawingAngle` (which is radians, also clockwise) |
 | `color_mult` | `0xFFFFFFFF` | packed RGBA multiply color — `0xFFFFFFFF` is "no change" |
 | `blend_mode` | `"alpha"` (`0x20`) | a mode name string or its numeric value — see blend modes below |
 
@@ -1437,6 +1449,13 @@ Its data is embedded as literal values directly in the assembled program.
 --#tilemap LEVEL1 "level1.csv"
 ```
 
+The path is relative to the **folder of the source file** you compile (the
+same rule as the `--#texture` and `--#sound` paths), whatever the current
+directory is; an absolute path is used as it is. A file that cannot be opened
+stops the compile: `--#tilemap 'LEVEL1': could not open 'level1.csv' (a tilemap
+path is relative to the source file's folder, not to the current directory;
+tried 'game/level1.csv')`.
+
 The file is plain text: rows of comma-separated tile ids, one row per
 line. Row count becomes the tilemap's height; the first row's value count
 becomes its width, and every other row must match that count exactly or
@@ -1839,9 +1858,17 @@ ioports.rng.seed = 12345      -- RNG_CurrentValue, write: reseed the generator
 
 Same underlying hardware register for both directions — reading returns the
 current random value (and advances the generator), writing reseeds it.
-This is the console's own hardware RNG, independent of `math.random()`
-(which is a software PRNG in the runtime, seeded separately) — the two do
-not share state and will not produce the same sequence from the same seed.
+This is the console's own hardware RNG, and it is the **same generator**
+`math.random()` uses: `math.random()` reads `RNG_CurrentValue` (each call
+consumes one value, as does each read of `ioports.rng.value`) and
+`math.randomseed(x)` writes it, so the two share state. Reseeding through
+either one restarts the sequence for both, and a program that reads
+`ioports.rng.value` between `math.random()` calls changes what the next
+`math.random()` returns. `math.randomseed(x)` seeds with the integer part of the absolute value of
+`x` (`math.randomseed(-5)` is `math.randomseed(5)`); a seed of 0 is ignored
+(the generator keeps its state) and a non-number seeds from the clock.
+`ioports.rng.seed = x` is the raw port write: it only clears the sign bit
+of the integer, so `-5` becomes 2147483643 there.
 
 **ioports.car.\* — cartridge info**
 

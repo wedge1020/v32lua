@@ -139,10 +139,12 @@ __arena_used:
 ;;                      (table header, upvalue cell), [BP+2] = boxed value
 ;; __arena_check_global: [BP+2] = boxed value, going into a global
 ;;
-;; Panics when an arena is open, the value is a heap object made inside the
-;; innermost one (address >= ARENA_FLOOR), and the container is older than
-;; it (address < ARENA_FLOOR; a global is always older). Values from outer
-;; arenas, numbers, booleans, ROM strings and plain functions pass.
+;; Panics when the value is a heap object made inside some open arena
+;; (address >= that arena's mark) and the container is older than that
+;; arena (address < its mark; a global is always older). All open arenas are
+;; checked, so an outer-arena value stored into a global while an inner arena
+;; is open is reported too. Numbers, booleans, ROM strings and plain
+;; functions pass.
 ;; ---------------------------------------------------------------------------
 __arena_check_store:
     PUSH BP
@@ -150,9 +152,11 @@ __arena_check_store:
     PUSH R0
     PUSH R1
     PUSH R2
+    PUSH R3
     MOV  R1, [BP+3]
     MOV  R0, [BP+2]
     CALL __arena_check_core
+    POP  R3
     POP  R2
     POP  R1
     POP  R0
@@ -166,9 +170,11 @@ __arena_check_global:
     PUSH R0
     PUSH R1
     PUSH R2
+    PUSH R3
     MOV  R1, 0
     MOV  R0, [BP+2]
     CALL __arena_check_core
+    POP  R3
     POP  R2
     POP  R1
     POP  R0
@@ -177,7 +183,7 @@ __arena_check_global:
     RET
 
 ;; __arena_check_core: R0 = value, R1 = container (0 = global). Clobbers
-;; R0-R2; never returns on an escape.
+;; R0-R3; never returns on an escape.
 __arena_check_core:
     MOV  R2, [ARENA_FLOOR]
     JF   R2, __arena_check_ok    ; no arena open
@@ -186,13 +192,32 @@ __arena_check_core:
                                  ; the call, which v32opt 20261124 misread as
                                  ; "R1 is not an input" and dropped the
                                  ; caller's MOV R1, [BP+3])
-    MOV  R2, [ARENA_FLOOR]
-    IGT  R2, R0                  ; value older than the arena?
-    JT   R2, __arena_check_ok
-    MOV  R2, [ARENA_FLOOR]
+    ;; Every open arena counts, not only the innermost: the value belongs to
+    ;; the innermost arena that starts at or below it (floors only grow with
+    ;; depth, so that is the largest such floor) and escapes when the
+    ;; container is older than that arena. A value older than every open
+    ;; arena passes.
+    MOV  R3, [ARENA_DEPTH]
+__arena_check_scan:
+    JF   R3, __arena_check_ok
+    ISUB R3, 1
+    MOV  R2, R3
+    IADD R2, ARENA_STACK
+    MOV  R2, [R2]                ; the floor of open arena R3
+    IGT  R2, R0                  ; value older than this arena? try the next
+    JT   R2, __arena_check_scan  ; outer one
+    MOV  R2, R3
+    IADD R2, ARENA_STACK
+    MOV  R2, [R2]
     IGT  R2, R1                  ; container older than the arena?
     JF   R2, __arena_check_ok    ; no: it goes away with the value
-    ;; escape: R0 = value's object, R1 = container
+    ;; escape: R0 = value's object, R1 = container. The panic never returns,
+    ;; so ARENA_FLOOR is set to the floor of the arena the value belongs to
+    ;; (the one the panic screen reports).
+    MOV  R2, R3
+    IADD R2, ARENA_STACK
+    MOV  R2, [R2]
+    MOV  [ARENA_FLOOR], R2
     PUSH R1
     PUSH R0
     JMP  __arena_err_escape

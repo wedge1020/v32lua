@@ -18,6 +18,100 @@ static bool line_is_asm_label (const char *code_start)
     return (first_quote == NULL || first_colon < first_quote);
 }
 
+
+// ----------------------------------------------------------------------------
+// "main() has no WAIT" check
+//
+// Every emitted line is looked at once, per function (the current function
+// context): does it contain a WAIT instruction, does it CALL a user function
+// directly (`CALL __function_NAME`), does it make a call that cannot be
+// followed (`CALL __builtin_exec`: a function stored in a variable, a table
+// field or an upvalue, a method call). emit_main_wait_status() then walks the
+// direct calls from main(), transitively and once per function (so recursion
+// is fine).
+// ----------------------------------------------------------------------------
+typedef struct WaitCallee { char *name; struct WaitCallee *next; } WaitCallee;
+typedef struct WaitFn {
+    char *name; bool waits; bool indirect; WaitCallee *callees; struct WaitFn *next;
+} WaitFn;
+static WaitFn *g_wait_fns = NULL;
+
+static WaitFn *wait_fn_get (const char *name, bool create)
+{
+    for (WaitFn *f = g_wait_fns; f != NULL; f = f->next)
+        if (strcmp (f->name, name) == 0) return f;
+    if (!create) return NULL;
+    WaitFn *f = (WaitFn *) calloc (1, sizeof (WaitFn));
+    f->name = strdup (name);
+    f->next = g_wait_fns;
+    g_wait_fns = f;
+    return f;
+}
+
+static void wait_track_line (const char *fn_name, const char *line)
+{
+    const char *p = line;
+    while (*p == ' ' || *p == '\t') p++;
+
+    bool is_wait = strncmp (p, "WAIT", 4) == 0 && !isalnum ((unsigned char) p[4]) && p[4] != '_';
+    bool is_call = strncmp (p, "CALL", 4) == 0 && (p[4] == ' ' || p[4] == '\t');
+    if (!is_wait && !is_call) return;
+
+    WaitFn *f = wait_fn_get (fn_name, true);
+    if (is_wait) { f->waits = true; return; }
+
+    p += 4;
+    while (*p == ' ' || *p == '\t') p++;
+    if (strncmp (p, "__function_", 11) == 0) {
+        const char *start = p + 11, *end = start;
+        while (*end && *end != ' ' && *end != '\t' && *end != ';' && *end != '\n') end++;
+        WaitCallee *c = (WaitCallee *) calloc (1, sizeof (WaitCallee));
+        c->name = strndup (start, (size_t) (end - start));
+        c->next = f->callees;
+        f->callees = c;
+    } else if (strncmp (p, "__builtin_exec", 14) == 0 || strncmp (p, "__call", 6) == 0 ||
+               strncmp (p, "R", 1) == 0) {
+        f->indirect = true;
+    }
+}
+
+// 0: main(), or a function it calls directly, waits.
+// 1: it does not, and every call it makes could be followed.
+// 2: it does not, but main or a function it calls makes calls that cannot be
+//    followed (through variables, tables, closures), so a WAIT may be there.
+int emit_main_wait_status (void)
+{
+    WaitFn *main_fn = wait_fn_get ("main", false);
+    if (main_fn == NULL) return 1;
+
+    int    cap = 0, n = 0;
+    for (WaitFn *f = g_wait_fns; f != NULL; f = f->next) cap++;
+    WaitFn **seen = (WaitFn **) calloc ((size_t) cap + 1, sizeof (WaitFn *));
+    WaitFn **todo = (WaitFn **) calloc ((size_t) cap + 1, sizeof (WaitFn *));
+    int head = 0, tail = 0;
+    bool indirect = false, waits = false;
+
+    todo[tail++] = main_fn;
+    seen[n++]    = main_fn;
+    while (head < tail && !waits) {
+        WaitFn *f = todo[head++];
+        if (f->waits)    waits = true;
+        if (f->indirect) indirect = true;
+        for (WaitCallee *c = f->callees; c != NULL; c = c->next) {
+            WaitFn *g = wait_fn_get (c->name, false);
+            if (g == NULL) continue;               // calls a function that emitted nothing
+            bool already = false;
+            for (int i = 0; i < n; i++) if (seen[i] == g) { already = true; break; }
+            if (already) continue;
+            seen[n++] = g;
+            todo[tail++] = g;
+        }
+    }
+    free (seen);
+    free (todo);
+    return waits ? 0 : (indirect ? 2 : 1);
+}
+
 /**
  * Emits a line of Vircon32 assembly code.
  *
@@ -188,15 +282,11 @@ void  emit_asm (const char *format, ...) {
     va_end(args);
 
     // =========================================================================
-    // SPECIAL HANDLING: Detect WAIT instruction in main()
-    // This is preserved as it's not optimization but runtime behavior detection
+    // SPECIAL HANDLING: record which function waits and which it calls, for
+    // the "main() never waits" check (see emit_main_wait_status()). This is
+    // runtime-behaviour detection, not an optimisation.
     // =========================================================================
-    if (strcmp(get_current_function_name(), "main") == 0) {
-        // Look for the "WAIT" instruction or opcode in the raw buffer
-        if (strstr(raw_buf, "WAIT") != NULL) {
-            w_mainwait = 0;
-        }
-    }
+    wait_track_line (get_current_function_name(), raw_buf);
 
     // 1. Strip trailing newlines/carriage returns for safe parsing
     size_t len = strlen(raw_buf);

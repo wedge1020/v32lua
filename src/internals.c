@@ -1,4 +1,5 @@
 #include "v32lua.h"
+#include "pathutil.h"
 #ifdef _WIN32
   #include <stdlib.h>
   #define realpath(N, R) _fullpath((R), (N), _MAX_PATH)
@@ -227,14 +228,24 @@ static char *read_whole_file (const char *path, const char *referenced_from)
 // row must match or this is a compile error (a ragged map silently reading
 // garbage past a short row is worse than refusing to build).
 //
-// Path is resolved relative to the compiler's current working directory --
-// unlike --#include, there's no reliable "which source file did this hint
-// come from" once multiple files may already be spliced into one buffer.
-// Worth revisiting if that turns out to be surprising in practice.
+// The path is read relative to the folder of the source file (the one given
+// to the compiler), like the --#texture and --#sound paths in the cartridge
+// XML; an absolute path is used as is. (--#include is different: it also
+// looks in the including file's folder and the current directory.)
 //
-TilemapAsset *parse_tilemap_csv (const char *filename, const char *name)
+TilemapAsset *parse_tilemap_csv (const char *filename, const char *name, int src_line)
 {
-    char *text = read_whole_file (filename, name);
+    char *resolved = path_beside (g_lua_filename, filename);
+    FILE *probe    = fopen (resolved, "rb");
+    if (probe == NULL) {
+        compiler_error (ERR_SEMANTIC, src_line,
+            "--#tilemap '%s': could not open '%s' (a tilemap path is relative to the source file's "
+            "folder, not to the current directory; tried '%s')",
+            name, filename, resolved);
+    }
+    fclose (probe);
+    char *text = read_whole_file (resolved, NULL);
+    free (resolved);
 
     TilemapAsset *asset = (TilemapAsset *) calloc (1, sizeof (TilemapAsset));
     asset->name     = strdup (name);
@@ -899,6 +910,10 @@ void compiler_warning (ErrorType type, int line_num, const char* format, ...)
     // the printed line-number label uses the translated disp_line.
     if (line_num > 0 && yyin != NULL)
     {
+        // A warning raised while the parser is still reading yyin (a malformed
+        // --# hint, ...) must leave the read position where it was: the
+        // lexer carries on from there. (Unlike an error, a warning returns.)
+        long saved_pos = ftell (yyin);
         rewind (yyin);
         char  line_buffer[1024];
         int   current_line    = 1;
@@ -917,6 +932,7 @@ void compiler_warning (ErrorType type, int line_num, const char* format, ...)
             }
             current_line++;
         }
+        if (saved_pos >= 0) fseek (yyin, saved_pos, SEEK_SET);
     }
 }
 

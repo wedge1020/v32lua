@@ -57,7 +57,7 @@ AND  R1, BOXED_PAYLOAD   ; Now safe to unbox
 
 ## 2. Table Architecture
 
-**Header Layout (16 bytes)**
+**Header Layout (5 words)**
 
 | Offset | Field | Purpose |
 |--------|-------|---------|
@@ -65,6 +65,7 @@ AND  R1, BOXED_PAYLOAD   ; Now safe to unbox
 | `[R0+1]` | **length** | Current array length (1-based integer) |
 | `[R0+2]` | **array_ptr** | Pointer to contiguous array storage |
 | `[R0+3]` | **hash_ptr** | Pointer to first hash bucket |
+| `[R0+4]` | **metatable** | Boxed metatable (0 = none); see METATABLES in `src/runtime/table.s` |
 
 **Key distinction:**
 - **Capacity** (from flags via `TABLE_ARRAYSIZE` mask): Maximum array elements *allocated*
@@ -83,7 +84,7 @@ When `length` exceeds `capacity`, the array reallocates (typically doubling).
 - Words 2+: Key/Value pairs
 
 **Construction**
-`__builtin_table_new` allocates 4 words, zero-initializes header, tags with `BOXED_TABLE`.
+`__builtin_table_new` allocates 5 words, zero-initializes the header, tags with `BOXED_TABLE`.
 
 ---
 
@@ -351,10 +352,10 @@ emit_asm("IADD SP, %d\n", arg_count + 1);
 
 **Table Layout**
 ```
-Header (16B):
-+-----------+-----------+-----------+-----------+
-| flags     | length    | array_ptr | hash_ptr  |
-+-----------+-----------+-----------+-----------+
+Header (5 words):
++-----------+-----------+-----------+-----------+-----------+
+| flags     | length    | array_ptr | hash_ptr  | metatable |
++-----------+-----------+-----------+-----------+-----------+
 
 Array (contiguous):
 +-----------+-----------+-----------+-----------+
@@ -394,6 +395,7 @@ MOV  R1, [R0]    ; flags
 MOV  R2, [R0+1]  ; length
 MOV  R3, [R0+2]  ; array_ptr
 MOV  R4, [R0+3]  ; hash_ptr
+MOV  R5, [R0+4]  ; metatable (0 = none)
 
 ; Validate table
 AND  R5, R0, BOXED_DATA
@@ -428,4 +430,4 @@ AND  R6, TABLE_ARRAYSIZE
 
 ---
 
-*Document version: 1.0 | Last updated: November 26, 2026 | Compiler: 20261126-dev*
+*Document version: 1.0 | Last updated: November 28, 2026 | Compiler: 20261128-dev*

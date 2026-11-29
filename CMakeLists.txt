@@ -589,6 +589,11 @@ if(BUILD_TESTING)
     add_test(NAME xml/bios
              COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/xml/bios.sh" "$<TARGET_FILE:v32lua>")
 
+    # Hint diagnostics, tilemap paths, -o folders, the main() WAIT check and
+    # the unsupported os / io / coroutine / string-method errors.
+    add_test(NAME hints/diagnostics
+             COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/hints/hints.sh" "$<TARGET_FILE:v32lua>")
+
     file(GLOB programs "${CMAKE_CURRENT_SOURCE_DIR}/testing/fail/*.lua")
     file(MAKE_DIRECTORY "${V32LUA_TEST_OUT}/fail")
     foreach(program IN LISTS programs)

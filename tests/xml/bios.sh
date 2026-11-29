@@ -44,6 +44,11 @@ printf -- '--#texture A "a.png"\nfunction main() end\n' > n2.lua
 "$bin" -b --no-build-scripts n2.lua >/dev/null 2>&1 && no "no error_handler accepted"
 printf -- '--#texture A "a.png"\n--#sound S "s.wav"\n--#sound T "t.wav"\nfunction main() end\nfunction error_handler() end\n' > n3.lua
 "$bin" -b --no-build-scripts n3.lua >/dev/null 2>&1 && no "two sounds accepted"
+"$bin" -b --no-build-scripts n3.lua 2>&1 | grep -qF 'requires exactly one --#sound (found 2)' || no "two-sound message"
+printf -- '--#texture A "a.png"\nfunction main() end\nfunction error_handler() end\n' > n4.lua
+"$bin" -b --no-build-scripts n4.lua >/dev/null 2>&1 && no "no sound accepted"
+"$bin" -b --no-build-scripts n4.lua 2>&1 | grep -qF 'requires exactly one --#sound (found 0)' || no "no-sound message"
+"$bin" -b --no-build-scripts n1.lua 2>&1 | grep -qF 'requires exactly one --#texture (found 0)' || no "no-texture message"
 
 [ "$fail" = 0 ] && echo "bios: ok"
 exit "$fail"

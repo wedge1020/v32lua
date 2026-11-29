@@ -84,7 +84,7 @@ no source modification.
   most scenarios
 * The [Vircon32 DevTools](https://github.com/vircon32/ComputerSoftware/releases) toolchain (assembler and `packrom`) if you intend to go all
   the way from `.lua` to a runnable `.v32` cartridge, plus
-  [v32sim](https://github.com/g7n-org/v32sim) if you want to run or debug
+  [v32sim](https://github.com/wedge1020/v32sim) if you want to run or debug
   the results (also used for unit tests).
 
 **Building the Compiler**
@@ -103,7 +103,7 @@ This  will   compile  the  individual   source  files  and   produce  the
 into  a  Vircon32 `.asm`  file  plus  an accompanying  cartridge  `.xml`.
 From  there,   assembling  and   packing  follows   the  same   steps  as
 any  other  Vircon32  project  (assemble  →  `packrom`  →  run  under
-[v32sim](https://github.com/g7n-org/v32sim) or on the official emulator).
+[v32sim](https://github.com/wedge1020/v32sim) or on the official emulator).
 
 *Reference Table of Makefile Targets*
 
@@ -114,7 +114,7 @@ any  other  Vircon32  project  (assemble  →  `packrom`  →  run  under
 | **`install`** | Copies `bin/v32lua` to `~/bin/bin.$(ARCH)/` if that exists, else to `~/bin/`. |
 | **`sysinstall`** | System-wide install: `bin/v32lua` to `/usr/local/bin/`, the man page to `/usr/local/share/man/man1/`, the `--#include` library (`lib/*.lua`) to `/usr/local/Vircon32/v32tools/include/v32lua/` and the documents to `/usr/local/Vircon32/v32tools/docs/v32lua/` (usually needs `sudo`; `DEST_LANG=` picks the documents' language, `PREFIX=` the location: see [Installing](#installing)). |
 | **`sysuninstall`** | Removes what `sysinstall` put down. |
-| **`tests`** | Runs the unit tests in `testing/`: each program is compiled, assembled, packed and run on [v32sim](https://github.com/g7n-org/v32sim), and its results are checked against the `EXPECTED OUTPUT` block in the file (needs the DevTools, v32sim and `v32lua` in your `PATH`). |
+| **`tests`** | Runs the unit tests in `testing/`: each program is compiled, assembled, packed and run on [v32sim](https://github.com/wedge1020/v32sim), and its results are checked against the `EXPECTED OUTPUT` block in the file (needs the DevTools, v32sim and `v32lua` in your `PATH`). |
 | **`asmcheck`** | Compiles the tests and assembles every result (`.vbin`), checking the generated assembly. |
 | **`v32check`** | Like `asmcheck`, and also packs every test into a `.v32` cartridge. |
 | **`demos`** | Builds every demo under `demos/` (see [Building the demos](#building-the-demos)). |
@@ -802,7 +802,7 @@ See  [doc/API.md](doc/API.md) for  the complete,  authoritative reference
   generates  a companion  `.debug`  file alongside  the output  assembly.
   This  file maps  relative Vircon32  assembly line  offsets to  original
   Lua  source lines  and functional  entry points,  enabling step-through
-  debugging under [v32sim](https://github.com/g7n-org/v32sim).
+  debugging under [v32sim](https://github.com/wedge1020/v32sim).
 
 * **Inline  &  Raw Assembly  Bubbles**:  You  can write  native  assembly
   directly inside  Lua using  `__asm__("your ASM")` (which  snapshots and
@@ -1135,7 +1135,7 @@ should only be used by the most knowledgeable and experienced of assembly
 users. It is also the basis of the compiler's own unit-test harness: a
 test file is typically a `function main() ... end` wrapper around a
 sequence of `__rawasm__` blocks with `__debugN:` labels for breakpointing
-under [v32sim](https://github.com/g7n-org/v32sim)
+under [v32sim](https://github.com/wedge1020/v32sim)
 
 ---
 
@@ -1235,7 +1235,11 @@ decision:
   64-bit integers, and a result with more than 24 significant bits
   (`0xDEADBEEF`) is rounded. See **Bitwise operators** above.
 * `string.format` as a method (`("%d"):format(x)`) — use
-  `string.format(...)`.
+  `string.format(...)`; it is a compile error, like any string method other
+  than `len`/`sub`/`upper`/`lower`/`rep`/`byte`/`find`/`reverse`/`gsub` on a
+  string literal. The `os`, `io`, `coroutine`, `debug`, `utf8` and `package` libraries do not
+  exist either: reading them (`os.time()`, `io.write()`, `debug.traceback()`) is a
+  compile error, unless the program defines its own table of that name.
 * Garbage collection: the heap is a bump allocator (it reuses only the
   blocks a growing table outgrows and the unused tail of number text), so
   every table, closure and runtime string lives until reset. Long-running games should

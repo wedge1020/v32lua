@@ -149,6 +149,18 @@ de esa consola (ver [PICO8.md](PICO8.md) y [TIC80.md](TIC80.md)).
 No disponibles: `printf`, `pcall`/`error`/`assert`, `select`, `next`,
 `string.match`/`gmatch`, `os.*`, `io.*`, `coroutine.*`.
 
+Leer `os`, `io` o `coroutine` (`os.time()`, `io.write(...)`,
+`coroutine.create(...)`) es un **error de compilación**
+(`'os.time' is not supported: v32lua has no 'os' library (...)`), igual que un
+método de cadena distinto de `len`, `sub`, `upper`, `lower`, `rep`, `byte`,
+`find`, `reverse` y `gsub` sobre un literal de cadena (`("%d"):format(x)`:
+`string method ':format()' is not supported ...`; use `string.format(...)`).
+Un programa que define su propio `os`, `io` o `coroutine` (una global asignada
+en cualquier parte, una local, un parámetro) no se ve afectado, y lo mismo vale
+con `--api pico8` / `--api tic80`. Las demás funciones que faltan no se
+diagnostican: llamar a una función no declarada (`foo()`) es un error, pero
+leer un campo de una tabla desconocida da `nil`.
+
 <a id="ioports--every-hardware-port"></a>
 ### ioports.\* — todos los puertos de hardware
 
@@ -183,7 +195,7 @@ L = lectura, E = escritura.
 | `ioports.gpu.hotX`, `hotY` | `GPU_RegionHotSpotX/Y` | L/E | int | Hotspot de la región: el punto que se coloca en `gpu.x, gpu.y`. Se establece después de `minX/minY`. |
 | `ioports.gpu.x`, `y` | `GPU_DrawingPointX/Y` | L/E | int | Posición en pantalla del siguiente dibujo. |
 | `ioports.gpu.scaleX`, `scaleY` | `GPU_DrawingScaleX/Y` | L/E | float | Escala de los dibujos escalados. |
-| `ioports.gpu.angle` | `GPU_DrawingAngle` | L/E | float | Ángulo de los dibujos rotados, en radianes. |
+| `ioports.gpu.angle` | `GPU_DrawingAngle` | L/E | float | Ángulo de los dibujos rotados, en radianes, en sentido horario en pantalla. |
 | `ioports.gpu.bgcolor` | `GPU_ClearColor` | L/E | color | Color que usa `clear()`. |
 | `ioports.gpu.multiply` | `GPU_MultiplyColor` | L/E | color | Color por el que se multiplica cada dibujo (`0xFFFFFFFF` = sin cambio). |
 | `ioports.gpu.blending` | `GPU_ActiveBlending` | L/E | int | Número del modo de mezcla (alpha `0x20`, add `0x21`, subtract `0x22`); o llama a `ioports.gpu.blending("add")`. |
@@ -645,7 +657,7 @@ píxel `(x, y)`.
 | `region_id` | obligatorio | índice de región de la GPU (`GPU_SelectedRegion`) |
 | `x`, `y` | obligatorios | posición de dibujo superior-izquierda, `GPU_DrawingPointX/Y` |
 | `scale_x`, `scale_y` | `1.0` | factores de escala X/Y independientes |
-| `angle_deg` | `0` | rotación, en **grados**, sentido antihorario; convertido internamente a radianes (el `GPU_DrawingAngle` de la consola está en radianes) |
+| `angle_deg` | `0` | rotación, en **grados**, en sentido **horario** en pantalla (90 gira la parte superior del sprite hacia la derecha), alrededor del punto caliente de la región; `spr()` lo convierte a radianes para el `GPU_DrawingAngle` de la consola (que está en radianes, también en sentido horario) |
 | `color_mult` | `0xFFFFFFFF` | color de multiplicación RGBA empaquetado — `0xFFFFFFFF` es "sin cambio" |
 | `blend_mode` | `"alpha"` (`0x20`) | una cadena con el nombre del modo o su valor numérico — ver los modos de mezcla abajo |
 
@@ -1535,6 +1547,13 @@ valores literales directamente en el programa ensamblado.
 --#tilemap LEVEL1 "level1.csv"
 ```
 
+La ruta es relativa a la **carpeta del archivo fuente** que se compila (la
+misma regla que las rutas de `--#texture` y `--#sound`), sea cual sea el
+directorio actual; una ruta absoluta se usa tal cual. Un archivo que no se
+puede abrir detiene la compilación: `--#tilemap 'LEVEL1': could not open
+'level1.csv' (a tilemap path is relative to the source file's folder, not to
+the current directory; tried 'game/level1.csv')`.
+
 El archivo es texto plano: filas de ids de mosaico separados por comas,
 una fila por línea. El número de filas se convierte en la altura del
 mapa de mosaicos; el número de valores de la primera fila se convierte en
@@ -1981,10 +2000,16 @@ ioports.rng.seed = 12345      -- RNG_CurrentValue, escritura: resembrar el gener
 
 El mismo registro de hardware subyacente para ambas direcciones — leer
 devuelve el valor aleatorio actual (y avanza el generador), escribir lo
-resembra. Este es el propio RNG por hardware de la consola, independiente
-de `math.random()` (que es un PRNG por software en el tiempo de
-ejecución, sembrado por separado) — los dos no comparten estado y no
-producirán la misma secuencia a partir de la misma semilla.
+resembra. Este es el propio RNG por hardware de la consola, y es el **mismo
+generador** que usa `math.random()`: `math.random()` lee
+`RNG_CurrentValue` (cada llamada consume un valor, igual que cada lectura
+de `ioports.rng.value`) y `math.randomseed(x)` lo escribe, así que ambos
+comparten estado. Resembrar por cualquiera de los dos reinicia la
+secuencia para ambos, y un programa que lee `ioports.rng.value` entre
+llamadas a `math.random()` cambia lo que devolverá la siguiente. Se
+siembra con la parte entera del valor absoluto de `x` (`math.randomseed(-5)` equivale a `math.randomseed(5)`; `ioports.rng.seed = x` es la escritura directa al puerto y solo borra el bit de signo: `-5` pasa a ser 2147483643) y una semilla 0 se ignora (el generador
+conserva su estado); `math.randomseed()` con un valor que no es un número
+siembra desde el reloj.
 
 **ioports.car.\* — información del cartucho**
 

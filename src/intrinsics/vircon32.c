@@ -57,7 +57,8 @@ int  meta_call_base                    = -1;
 //
 // Draws a texture region (sprite) at position (x, y) with optional:
 // - scale_x, scale_y: Float scaling factors (default: 1.0)
-// - angle_deg: Rotation in degrees 0-360, counter-clockwise (default: 0)
+// - angle_deg: Rotation in degrees, clockwise on screen (default: 0); the
+//   runtime converts it to radians for GPU_DrawingAngle
 // - color_mult: RGBA color multiplication value (default: 0xFFFFFFFF)
 // - blend_mode: Blending mode (default: VIRCON32_BLEND_ALPHA)
 //

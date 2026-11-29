@@ -129,7 +129,9 @@ _random_done:
 ;; ===========================================================================
 ;; Built-in: math.randomseed(x)
 ;;
-;; Seeds the Vircon32 RNG hardware with the given value.
+;; Seeds the Vircon32 RNG hardware with the given value: the integer part
+;; of its absolute value (a negative seed is negated first; the port itself
+;; would only clear the sign bit). 0 is ignored, a non-number uses the clock.
 ;;
 ;; Lua usage: math.randomseed(x)
 ;;
@@ -164,6 +166,12 @@ __builtin_randomseed:
     IGE  R1, 0x4F000000          ; |x| >= 2^31: CFI undefined
     JT   R1, __randomseed_bits   ; use the float's bits instead
     CFI  R0                      ; R0 = integer seed
+    MOV  R1, R0
+    ILT  R1, 0
+    JF   R1, __randomseed_write  ; a negative seed: use its absolute value
+    MOV  R1, R0                  ; (-5 seeds like 5, not like 0x7FFFFFFB, which
+    MOV  R0, 0                   ; is what clearing the sign bit alone gives)
+    ISUB R0, R1
     JMP  __randomseed_write
 __randomseed_clock:
     IN   R0, TIM_CurrentDate     ; the same mix the PICO-8 layer seeds with

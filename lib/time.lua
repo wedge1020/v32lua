@@ -7,12 +7,13 @@
 -- the arithmetic that turns them into year/month/day and
 -- hours/minutes/seconds, which is pure logic and ports over as-is.
 --
--- One real adaptation: v32lua has no bitwise operators at all (no >>,
--- no &), where the C original used `date >> 16` and
+-- One real adaptation: the C original used `date >> 16` and
 -- `date & 0x0000FFFF` to split TIM_CurrentDate's packed
--- year/day-of-year fields. Both packed fields are always
--- non-negative, so integer floor division and modulo by 65536 (2^16)
--- give exactly the same result:
+-- year/day-of-year fields. v32lua does have bitwise operators
+-- (& | ~ << >>; see "Bitwise operators" in the README), but they work
+-- on float32 numbers, so this port uses plain arithmetic instead.
+-- Both packed fields are always non-negative, so integer floor
+-- division and modulo by 65536 (2^16) give exactly the same result:
 --   date >> 16          ==  date // 65536
 --   date & 0x0000FFFF    ==  date % 65536
 

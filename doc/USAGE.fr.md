@@ -29,8 +29,8 @@ Lancez `v32lua --help` pour voir toutes les options ; les plus courantes :
 
 | Option | Effet |
 |---|---|
-| `-o FICHIER` | Fichier assembleur de sortie. |
-| `-b` | Construit une **BIOS** Vircon32 au lieu d'une cartouche : exige `function error_handler()` (la console l'exécute lors d'une erreur matérielle du processeur), exactement une `--#texture` et au plus un `--#sound` ; le XML reçoit `<rom type="bios">` et les scripts de compilation utilisent `v32lua -b` / `assemble -b`. API native vircon32 uniquement. |
+| `-o FICHIER` | Fichier assembleur de sortie. Les dossiers manquants au-dessus sont créés (`-o obj/game.asm` crée `obj/`). |
+| `-b` | Construit une **BIOS** Vircon32 au lieu d'une cartouche : exige `function error_handler()` (la console l'exécute lors d'une erreur matérielle du processeur), exactement une `--#texture` et exactement un `--#sound` (règle de `packrom`, vérifiée à la compilation) ; le XML reçoit `<rom type="bios">` et les scripts de compilation utilisent `v32lua -b` / `assemble -b`. API native vircon32 uniquement. |
 | `-g` | Écrit aussi `FICHIER.debug`, qui associe les lignes d'assembleur aux lignes Lua (pour v32sim). |
 | `-w` | Aucun avertissement. |
 | `-v` | Affiche les étapes du compilateur pendant qu'il travaille. |
@@ -76,9 +76,9 @@ haut du fichier.
 | `--#version "1.2"` | Version de la cartouche. |
 | `--#texture NOM "chemin/image.png"` | Ajoute une texture. `NOM` devient une globale contenant son numéro de texture (0, 1, 2, … dans l'ordre). |
 | `--#sound NOM "chemin/son.wav"` | Ajoute un son. `NOM` contient son numéro de son (0, 1, 2, …). |
-| `--#tilemap NOM "chemin/carte.csv"` | Intègre une carte de tuiles au programme (voir [API.fr.md](API.fr.md#tilemap--tilemap)). |
+| `--#tilemap NOM "chemin/carte.csv"` | Intègre une carte de tuiles au programme (voir [API.fr.md](API.fr.md#tilemap--tilemap)). Le chemin est relatif au dossier du fichier source compilé, comme les chemins des textures et des sons (et non au répertoire courant). |
 | `--#include "fichier.lua"` | Insère ici un autre fichier source. |
-| `--#api "pico8"` / `"tic80"` | Choisit une API de compatibilité. |
+| `--#api "pico8"` / `"tic80"` / `"vircon32"` | Choisit l'API, avec les mêmes valeurs que `--api` (`native` et `v32` signifient aussi `vircon32`). |
 | `--#p8 "cart.p8"` | PICO-8 : utilise les sprites, les drapeaux et la carte d'un fichier `.p8`. |
 | `--#rate 22050`, `--#bezel off`, `--#fast-circles`, `--#keyboard 2`, `--#mouse 3`, `--#gc arena`, `--#gc-check` | Comme les options de la ligne de commande, qui ont priorité. |
 | `--#allow-float-as-clearcolor` | Comme l'option de la ligne de commande. |
@@ -106,6 +106,24 @@ end
 
 Les noms des ressources sont définis avant l'exécution de `init()` ou de
 `main()`.
+
+**Une directive que le compilateur ne peut pas lire est signalée, jamais
+ignorée en silence.** Les chemins et les titres demandent des **guillemets
+doubles** : `--#texture bg "bg.png"`, pas `--#texture bg bg.png` ni
+`--#texture bg 'bg.png'`.
+
+* Un `--#texture`, `--#sound`, `--#tilemap` ou `--#include` illisible est une
+  **erreur** (il manquerait une ressource à la cartouche, ses numéros seraient
+  décalés ou du code manquerait) :
+  `--#texture: cannot read the hint '--#texture bg 'bg.png''; expected --#texture NAME "path" (a name, then the path in double quotes; single quotes and bare paths are not accepted)`
+  (les messages du compilateur sont en anglais).
+* Un `--#title`/`--#titleopt` sans texte entre guillemets, une directive qui
+  demande une valeur et n'en a pas (`--#rate`) et un nom de directive inconnu
+  sont des **avertissements**, et la directive est ignorée :
+  `--#title: expected the text in double quotes, e.g. --#title "My Game"; hint ignored`,
+  `--#rate: missing value; hint ignored`, `unknown hint '--#foo' ignored (known hints: ...)`.
+  Pour écrire un commentaire ordinaire qui commence par des tirets et un dièse,
+  mettez une espace après les tirets (`-- #...`) ; les bandeaux `--###...` ne sont pas signalés.
 
 ## 3. Le XML de la cartouche
 
@@ -182,7 +200,7 @@ code source et que vous voulez le XML là.
 
 Avec `-b` (une compilation de BIOS) l'élément `<rom>` indique `type="bios"` au
 lieu de `type="cartridge"` ; le reste du XML est identique. Une BIOS exige
-exactement une `--#texture` et au plus un `--#sound`.
+exactement une `--#texture` et exactement un `--#sound` (règle de `packrom`, vérifiée à la compilation).
 
 ## 4. Convertir les ressources, assembler et empaqueter
 
@@ -199,7 +217,7 @@ packrom obj/game.xml -o bin/game.v32
 ```
 
 `bin/game.v32` tourne dans l'émulateur Vircon32 ou dans
-[v32sim](https://github.com/g7n-org/v32sim). Pour `wav2vircon`, les sons
+[v32sim](https://github.com/wedge1020/v32sim). Pour `wav2vircon`, les sons
 doivent être des fichiers WAV stéréo 16 bits à 44100 Hz.
 
 Les cartouches PICO-8 et TIC-80 n'ont pas besoin de ressources propres :
@@ -381,7 +399,7 @@ l'adresse de la valeur, celle du conteneur (0 = une globale) et le début de
 l'arène. Il vérifie les stockages dans les globales, les écritures dans les
 upvalues, tout stockage dans une table (`t[k]=v`, `t.k=v`, constructeurs,
 `rawset`, `table.insert`, `add()` de PICO-8, ... ; la valeur comme la clé) et
-`setmetatable`. Il ne vérifie pas les locales des fonctions englobantes, et
+`setmetatable`. Il vérifie toutes les arènes ouvertes, pas seulement la plus interne : une valeur d'une arène extérieure rangée dans une globale (ou une table plus ancienne) pendant qu'une arène intérieure est ouverte est aussi signalée, et l'adresse affichée est le début de l'arène à laquelle la valeur appartient. Il ne vérifie pas les locales des fonctions englobantes, et
 les nombres, booléens, nil, littéraux de chaîne et fonctions simples (non
 closures) passent toujours. Il ajoute un appel à chacun de ces stockages
 (environ 9 % de cycles en plus dans une cartouche PICO-8 riche en tables) :

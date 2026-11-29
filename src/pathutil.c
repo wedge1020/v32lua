@@ -2,6 +2,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <errno.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#if defined(_WIN32)
+#include <direct.h>          // _mkdir (Windows, MinGW / MSYS2)
+#define V32_MKDIR(p) _mkdir (p)
+#else
+#define V32_MKDIR(p) mkdir ((p), 0777)
+#endif
 #include "pathutil.h"
 
 // The last '/' or '\' in `path`, or NULL.
@@ -190,4 +199,55 @@ char *path_project_dir (const char *source_filename, const char *output_filename
     free (rel); free (file); free (project);
     free (abs_src); free (src_dir); free (out_dir); free (abs_out);
     return dir;
+}
+
+int path_is_absolute (const char *path)
+{
+    return path[0] == '/' || path[0] == '\\' ||
+           (path[0] != '\0' && path[1] == ':');
+}
+
+char *path_beside (const char *source_filename, const char *rel_path)
+{
+    if (source_filename == NULL || path_is_absolute (rel_path)) return strdup (rel_path);
+
+    char *dir = path_dirname (source_filename);
+    if (strcmp (dir, ".") == 0) { free (dir); return strdup (rel_path); }
+
+    size_t cap    = strlen (dir) + strlen (rel_path) + 2;
+    char  *result = malloc (cap);
+    if (result == NULL) { fprintf (stderr, "Compiler Error: out of memory\n"); exit (2); }
+    // "/" + "x" must not become "//x"
+    snprintf (result, cap, "%s%s%s", dir,
+              (dir[strlen (dir) - 1] == '/' || dir[strlen (dir) - 1] == '\\') ? "" : "/",
+              rel_path);
+    free (dir);
+    return result;
+}
+
+int path_make_parent_dirs (const char *file_path)
+{
+    char *copy = strdup (file_path);
+    if (copy == NULL) return -1;
+
+    // Skip a leading root ("/", "C:/") -- those exist or cannot be made.
+    char *p = copy;
+    if (p[0] != '\0' && p[1] == ':') p += 2;
+    while (*p == '/' || *p == '\\') p++;
+
+    int rc = 0;
+    for (; *p != '\0'; p++)
+    {
+        if (*p != '/' && *p != '\\') continue;
+        char saved = *p;
+        *p = '\0';
+        if (copy[0] != '\0' && V32_MKDIR (copy) != 0 && errno != EEXIST)
+        {
+            struct stat st;
+            if (stat (copy, &st) != 0 || !S_ISDIR (st.st_mode)) { rc = -1; *p = saved; break; }
+        }
+        *p = saved;
+    }
+    free (copy);
+    return rc;
 }

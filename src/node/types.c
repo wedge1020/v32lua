@@ -1,5 +1,84 @@
 #include "v32lua.h"
 
+// ---------------------------------------------------------------------------
+// Standard-library names v32lua does not have.
+//
+// `os`, `io`, `coroutine`, `debug`, `utf8` and `package` are not implemented (there is no OS, no files and
+// no coroutines on the console). A read of them used to compile into a lookup
+// in an undefined global: os.time() called nil, io.write() did nothing, and
+// nothing said so. Reading one of these names now stops the compile -- but
+// only when the name really is the missing library: if the program declares
+// its own `os` (a global assigned anywhere, a local, a parameter, a function)
+// resolve_symbol() finds it and nothing is reported. Assigning to the name
+// (`os = {...}`) is never a read. The same holds in the PICO-8 and TIC-80
+// modes, which have none of these libraries either (PICO-8's own coroutine
+// functions are cocreate/coresume/costatus/yield, which are not implemented
+// by v32lua either, and are plain undeclared functions).
+// ---------------------------------------------------------------------------
+static const char *missing_library_hint (const char *name)
+{
+    if (strcmp (name, "os") == 0)
+        return "there is no operating system on the console: for the clock use system.time() / "
+               "system.date() or ioports.tim.*, for the frame count system.frames()";
+    if (strcmp (name, "io") == 0)
+        return "there are no files or standard streams: draw text with print(x, y, text), "
+               "persistent data goes through the memory card (memcard.*)";
+    if (strcmp (name, "coroutine") == 0)
+        return "coroutines are not implemented: use a state variable that is updated every frame "
+               "(or a closure that keeps its own state)";
+    if (strcmp (name, "debug") == 0)
+        return "for tracebacks and breakpoints use the v32sim debugger, for arena escapes build with "
+               "--gc-check, to show a value use print(x, y, value)";
+    if (strcmp (name, "utf8") == 0)
+        return "strings are plain bytes, one per character: use string.byte, string.sub and # instead";
+    if (strcmp (name, "package") == 0)
+        return "there are no modules: use --#include \"file.lua\" to paste a file in before compiling";
+    return NULL;
+}
+
+static bool is_unresolved_missing_library (ASTNode *n)
+{
+    if (n == NULL || n->type != NODE_IDENTIFIER || n->as.id.name == NULL) return false;
+    if (missing_library_hint (n->as.id.name) == NULL) return false;
+    return resolve_symbol (n->as.id.name) == NULL;
+}
+
+// `base` is the expression a field is read from (base.field / base:field()),
+// `key` the field key node (may be NULL for a bare read of the name).
+void diagnose_missing_library (ASTNode *base, ASTNode *key, int line)
+{
+    if (!is_unresolved_missing_library (base)) return;
+    const char *lib = base->as.id.name;
+    if (key != NULL && key->type == NODE_STRING) {
+        compiler_error (ERR_SEMANTIC, line,
+            "'%s.%s' is not supported: v32lua has no '%s' library (%s). "
+            "A program that defines its own '%s' table is not affected",
+            lib, key->as.string_val.value, lib, missing_library_hint (lib), lib);
+    } else {
+        compiler_error (ERR_SEMANTIC, line,
+            "'%s' is not supported: v32lua has no '%s' library (%s). "
+            "A program that defines its own '%s' table is not affected",
+            lib, lib, missing_library_hint (lib), lib);
+    }
+}
+
+// Method calls on a string literal -- ("%d"):format(x), ("abc"):match(p) --
+// resolve the name in the string library at run time; only these exist, and
+// anything else used to compile and then call nil.
+void diagnose_string_method (ASTNode *receiver, ASTNode *key, int line)
+{
+    if (receiver == NULL || receiver->type != NODE_STRING) return;
+    if (key == NULL || key->type != NODE_STRING) return;
+    static const char *const supported[] = { "len", "sub", "upper", "lower", "rep",
+                                             "byte", "find", "reverse", "gsub", NULL };
+    const char *m = key->as.string_val.value;
+    for (int i = 0; supported[i] != NULL; i++) if (strcmp (supported[i], m) == 0) return;
+    compiler_error (ERR_SEMANTIC, line,
+        "string method ':%s()' is not supported (the string methods are len, sub, upper, lower, rep, "
+        "byte, find, reverse and gsub)%s", m,
+        strcmp (m, "format") == 0 ? "; use string.format(fmt, ...) instead of (fmt):format(...)" : "");
+}
+
 void  node_identifier (ASTNode *node, int  dest_reg)
 {
     // An alias resolves at compile time and has no boxed value, so it cannot
@@ -18,6 +97,8 @@ void  node_identifier (ASTNode *node, int  dest_reg)
     // Dynamically lookup identifier location
     //
     SymbolNode *sym  = resolve_symbol (node -> as.id.name);
+
+    diagnose_missing_library (node, NULL, node->line_number);
 
     // Function values are constant code addresses, not data sitting in a
     // RAM slot -- nested/local functions never get their global slot

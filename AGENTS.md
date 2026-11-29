@@ -33,16 +33,20 @@ PICO-8's extras in that mode); `__asm__("...{var}...")` / `__rawasm__`.
   error); `init()` is optional and runs once first. Top-level statements
   (globals, calls) run once at start via `__global_scope_initialization`,
   before `main()`/`game_loop()`. `game_loop()` gets a `WAIT` for free; in
-  `main()` you must call `system.wait()` yourself (the compiler only warns).
+  `main()` you must call `system.wait()` yourself (the compiler only warns:
+  `emit_main_wait_status` in `emit.c` follows direct calls to user functions;
+  calls through variables/tables/closures make it a "can't follow" note).
 - A top-level `local` is **promoted to a global**; a `local` in a top-level
   `do`/`if`/`for` block read from a function is *not* diagnosed (known gap).
 - A bare `return` is accepted (in `main()`, other functions, `if` and loops;
   it returns `nil`). The README's quirks section says so.
+- Reading `os`, `io`, `coroutine`, `debug`, `utf8` or `package` (or a non-existent string method on a
+  string literal, `("%d"):format(x)`) is a compile error (`diagnose_missing_library`
+  in `node/types.c`) -- unless the program declares its own symbol of that name.
 - **No** `require`/`dofile` (use `--#include`), `pcall`/`error`/`assert`,
   `select`, callable `next`, `string.match`/`gmatch`, `("%d"):format()`,
   arithmetic/comparison/concat metamethods (`__add`, `__eq`, `__lt`,
-  `__concat`...), coroutines (`coroutine.create` is not rejected at compile
-  time, so a missing feature can fail silently), or garbage collection (bump
+  `__concat`...), coroutines, or garbage collection (bump
   allocator that only reuses the blocks tables outgrow: build tables once, not
   per frame; `s = s .. c` in a loop is quadratic). The opt-in exception is `--gc arena` (`--#gc arena`):
   `arena.mark()` / `arena.release(m)` / `arena.used()` free everything
@@ -69,7 +73,7 @@ files; none of this is a compiler bug, it is what the runtime model implies):**
   nothing that outlives the arena -- a global, a table made before the mark,
   an upvalue or outer local declared before it -- may still hold a value made
   inside it. Tables made before the mark that grow inside it are pinned
-  automatically. Build with `--gc-check` while developing to find violations.)
+  automatically. Build with `--gc-check` while developing to find violations; it checks every open arena, not just the innermost.)
 - **Long worlds: keep object lists sorted by x and iterate a window.** With
   hundreds of platforms/enemies/pickups (a 20000px level), every table field
   read is a builtin `CALL`, so a loop over everything per frame blows the
@@ -110,6 +114,18 @@ Both layers' known gaps are listed in the README roadmap and `doc/PICO8.md`,
   resource number, assigned **in source order** (including across includes),
   and that order *is* the order in the XML. Never reorder them casually.
 - Precedence: command-line option > `--#` hint > `inc/config.h` default.
+- **Malformed hints are reported** (`check_hint_syntax` in `ast.c`): an unreadable
+  `--#texture`/`--#sound`/`--#tilemap`/`--#include` is an error; a `--#title`
+  without quotes, a hint without its value and an unknown hint name are
+  warnings. A new hint must be added to `k_known_hints` (and `k_valued_hints`)
+  there or it gets the "unknown hint" warning. `--#api` takes what `--api` takes
+  (`pico8`, `tic80`, `vircon32`, `native`, `v32`). `compiler_warning` restores
+  the lexer's read position of `yyin` (a warning raised while parsing used to
+  re-read lines).
+- **`--#tilemap` paths are relative to the source file** (`path_beside` in
+  `pathutil.c`, like the texture/sound paths), not to the current directory.
+- **`-o` creates its folders** (`path_make_parent_dirs`, `ensure_output_dir` in
+  `main.c`, called before the first thing written beside the output).
 - `--#include` is a textual paste before lexing, once per file, cycle-checked.
   Search order: including file's dir, cwd, `$V32LUA_INCLUDE`, built-in
   install path, then `include/v32lua` beside the executable. `lib/*.lua`
@@ -165,7 +181,7 @@ Both layers' known gaps are listed in the README roadmap and `doc/PICO8.md`,
   `0x20000000` (`emit.c`; runtime code must use the symbol, never the
   literal), the XML `<rom>` is `type="bios"`, and the build scripts repeat
   `-b` for `v32lua` and `assemble`. `main.c` enforces the three constraints
-  (native API, one texture, at most one sound, plus `error_handler`).
+  (native API, exactly one texture, exactly one sound (packrom's rule), plus `error_handler`).
   `tests/xml/bios.sh bin/v32lua` (`xml/bios`) covers it and needs no DevTools.
 - A texture/sound id that disagrees with its XML position is an internal
   warning, not a feature: ids must equal position.
@@ -180,6 +196,9 @@ Both layers' known gaps are listed in the README roadmap and `doc/PICO8.md`,
   every `testing/*/NN_*.lua` on **v32sim**, comparing globals named
   `number_*`/`string_*`/`boolean_*`/`hex_*` to the `=== EXPECTED OUTPUT ===`
   block in the file. It needs the Vircon32 DevTools and v32sim on `PATH`.
+  `tests/hints/hints.sh bin/v32lua` (`hints/diagnostics`, no DevTools) covers
+  malformed hints, tilemap paths, `-o` folders, the `main()` WAIT warning and
+  the `os`/`io`/`coroutine`/`debug`/`utf8`/`package`/string-method errors.
   `tests/xml/xml_paths.sh bin/v32lua` (also a `ctest` entry, `xml/paths`)
   checks the cartridge XML in both modes and needs no DevTools. `tests/xml/build_scripts.sh bin/v32lua` (`xml/build_scripts`)
   does the same for the optimized title and the build scripts;
