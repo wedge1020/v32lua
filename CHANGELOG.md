@@ -1,5 +1,8 @@
 # Changelog
 
+## 20261203-dev
+- **Docs: `spr()`'s `x`, `y` place the region's hotspot**, not its top-left corner (`doc/API.md`, es, fr). The two are the same only for a region that has the default hotspot.
+
 ## 20261128-dev
 Fixes found while writing a tutorial against the code.
 - **Docs: `spr()` rotates clockwise.** `doc/API.md` (and es/fr) said counter-clockwise; the GPU, and so `spr()`, turn the sprite clockwise on screen (checked in v32sim: a mark at the sprite's top-right moves to the bottom-right at 90). The unit is **degrees**: the runtime multiplies by pi/180 before writing `GPU_DrawingAngle` (radians, also clockwise), so `ioports.gpu.angle` takes radians and `spr()` degrees. The runtime is unchanged; the comment in `src/intrinsics/vircon32.c` is corrected.

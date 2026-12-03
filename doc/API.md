@@ -610,7 +610,7 @@ or a raw region index) at pixel position `(x, y)`.
 | Arg | Default | Notes |
 |---|---|---|
 | `region_id` | required | GPU region index (`GPU_SelectedRegion`) |
-| `x`, `y` | required | top-left draw position, `GPU_DrawingPointX/Y` |
+| `x`, `y` | required | where the region's hotspot is placed (the top-left corner unless the region has another hotspot), `GPU_DrawingPointX/Y` |
 | `scale_x`, `scale_y` | `1.0` | independent X/Y scale factors |
 | `angle_deg` | `0` | rotation, in **degrees**, **clockwise** on screen (90 turns the top of the sprite toward the right), around the region's hotspot; `spr()` converts it to radians for the console's `GPU_DrawingAngle` (which is radians, also clockwise) |
 | `color_mult` | `0xFFFFFFFF` | packed RGBA multiply color — `0xFFFFFFFF` is "no change" |

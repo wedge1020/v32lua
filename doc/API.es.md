@@ -655,7 +655,7 @@ píxel `(x, y)`.
 | Argumento | Por defecto | Notas |
 |---|---|---|
 | `region_id` | obligatorio | índice de región de la GPU (`GPU_SelectedRegion`) |
-| `x`, `y` | obligatorios | posición de dibujo superior-izquierda, `GPU_DrawingPointX/Y` |
+| `x`, `y` | obligatorios | donde se coloca el punto caliente de la región (la esquina superior izquierda salvo que tenga otro), `GPU_DrawingPointX/Y` |
 | `scale_x`, `scale_y` | `1.0` | factores de escala X/Y independientes |
 | `angle_deg` | `0` | rotación, en **grados**, en sentido **horario** en pantalla (90 gira la parte superior del sprite hacia la derecha), alrededor del punto caliente de la región; `spr()` lo convierte a radianes para el `GPU_DrawingAngle` de la consola (que está en radianes, también en sentido horario) |
 | `color_mult` | `0xFFFFFFFF` | color de multiplicación RGBA empaquetado — `0xFFFFFFFF` es "sin cambio" |

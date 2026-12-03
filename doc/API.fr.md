@@ -660,7 +660,7 @@ pixel `(x, y)`.
 | Argument | Par défaut | Notes |
 |---|---|---|
 | `region_id` | obligatoire | index de région GPU (`GPU_SelectedRegion`) |
-| `x`, `y` | obligatoires | position de dessin en haut à gauche, `GPU_DrawingPointX/Y` |
+| `x`, `y` | obligatoires | où se place le point chaud de la région (le coin supérieur gauche sauf autre point chaud), `GPU_DrawingPointX/Y` |
 | `scale_x`, `scale_y` | `1.0` | facteurs d'échelle X/Y indépendants |
 | `angle_deg` | `0` | rotation, en **degrés**, dans le **sens horaire** à l'écran (90 fait pivoter le haut du sprite vers la droite), autour du point chaud de la région ; `spr()` la convertit en radians pour le `GPU_DrawingAngle` de la console (en radians, également dans le sens horaire) |
 | `color_mult` | `0xFFFFFFFF` | couleur de multiplication RGBA compressée — `0xFFFFFFFF` signifie « aucun changement » |
