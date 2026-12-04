@@ -423,7 +423,9 @@ static void write_script (FILE *f, int bat, const Plan *plan)
     // ---- the optimized build, only when v32opt is installed
     if (bat)
     {
-        put (f, bat, "\nREM V32OPT names another v32opt, V32OPT_FLAGS changes its options (default -O3),\n");
+        put (f, bat, "\nREM an optimized cart from an earlier build is not current: it is made again below, or not at all\n");
+        put (f, bat, "if exist %s del %s\n", word (1, plan->rom_opt), word (1, plan->rom_opt));
+        put (f, bat, "REM V32OPT names another v32opt, V32OPT_FLAGS changes its options (default -O3),\n");
         put (f, bat, "REM and NO_OPT skips the optimized build\n");
         put (f, bat, "if not defined V32OPT set V32OPT=v32opt\n");
         put (f, bat, "if not defined V32OPT_FLAGS set V32OPT_FLAGS=-O3\n");
@@ -440,6 +442,7 @@ static void write_script (FILE *f, int bat, const Plan *plan)
         put (f, bat, "\n:optfailed\n");
         put (f, bat, "echo.\n");
         put (f, bat, "echo WARNING: the optimized build failed; the regular cart was still built\n");
+        put (f, bat, "if exist %s del %s\n", word (1, plan->rom_opt), word (1, plan->rom_opt));
         put (f, bat, "goto :succeeded\n");
         put (f, bat, "\n:noopt\n");
         put (f, bat, "echo.\n");
@@ -460,7 +463,9 @@ static void write_script (FILE *f, int bat, const Plan *plan)
     }
     else
     {
-        put (f, bat, "\n# V32OPT names another v32opt, V32OPT_FLAGS changes its options (default -O3),\n");
+        put (f, bat, "\n# an optimized cart from an earlier build is not current: it is made again below, or not at all\n");
+        put (f, bat, "rm -f %s\n", word (0, plan->rom_opt));
+        put (f, bat, "# V32OPT names another v32opt, V32OPT_FLAGS changes its options (default -O3),\n");
         put (f, bat, "# and NO_OPT skips the optimized build\n");
         put (f, bat, "V32OPT=\"${V32OPT:-v32opt}\"\n");
         put (f, bat, "V32OPT_FLAGS=\"${V32OPT_FLAGS:--O3}\"\n");
@@ -478,6 +483,7 @@ static void write_script (FILE *f, int bat, const Plan *plan)
         put (f, bat, "    else\n");
         put (f, bat, "        echo\n");
         put (f, bat, "        echo \"WARNING: the optimized build failed; the regular cart was still built\"\n");
+        put (f, bat, "        rm -f %s\n", word (0, plan->rom_opt));
         put (f, bat, "    fi\n");
         put (f, bat, "else\n");
         put (f, bat, "    echo\n");

@@ -111,6 +111,11 @@ cp "$stubs/v32opt" "$work/myopt"; rm "$stubs/v32opt"
 out=$(V32OPT="$work/myopt" PATH="$stubs:/usr/bin:/bin" t2/Make.sh 2>&1) || no "Make.sh failed with V32OPT: $out"
 grep -q 'packrom obj/gameOpt.xml' calls.txt || no "V32OPT ignored"
 mv "$work/myopt" "$stubs/v32opt"
+# an old twin is removed when the optimized build is skipped or fails
+touch t2/bin/gameOpt.v32
+out=$(NO_OPT=1 PATH="$stubs:/usr/bin:/bin" t2/Make.sh 2>&1) || no "Make.sh failed with NO_OPT: $out"
+[ ! -e t2/bin/gameOpt.v32 ] || no "an old bin/gameOpt.v32 survived a build with NO_OPT"
+has t2/Make.bat 'if exist bin\gameOpt.v32 del bin\gameOpt.v32'
 # NO_OPT
 : > calls.txt
 out=$(NO_OPT=1 PATH="$stubs:/usr/bin:/bin" t2/Make.sh 2>&1) || no "Make.sh failed with NO_OPT: $out"

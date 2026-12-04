@@ -274,7 +274,8 @@ vers `bin/game.v32`. Chaque commande est suivie de `|| abort_build`
   `v32opt`, pour un optimiseur absent du `PATH`), `V32OPT_FLAGS` ses options
   (par défaut `-O3` ; `-L lua` est toujours ajouté) et `NO_OPT` (n'importe
   quelle valeur) la saute : `V32OPT_FLAGS=-Os ./Make.sh`, `NO_OPT=1 ./Make.sh`
-  (`set NO_OPT=1` avant `Make.bat`).
+  (`set NO_OPT=1` avant `Make.bat`). Une compilation optimisée sautée ou
+  échouée supprime aussi le `bin/gameOpt.v32` d'une compilation antérieure.
 * **Où ils vont.** À côté du fichier source, ou dans son parent quand la
   source est dans un dossier nommé `src` et la sortie dans un dossier voisin
   (`src/game.lua` avec `-o obj/game.asm` les place dans le dossier du

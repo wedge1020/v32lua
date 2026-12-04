@@ -268,7 +268,8 @@ las opciones que diste, convierten cada `--#texture` / `--#sound` con
   `v32opt`, para uno que no está en el `PATH`), `V32OPT_FLAGS` sus opciones
   (por defecto `-O3`; `-L lua` se añade siempre) y `NO_OPT` (cualquier
   valor) la omite: `V32OPT_FLAGS=-Os ./Make.sh`, `NO_OPT=1 ./Make.sh`
-  (`set NO_OPT=1` antes de `Make.bat`).
+  (`set NO_OPT=1` antes de `Make.bat`). Una compilación optimizada omitida
+  o fallida también borra el `bin/gameOpt.v32` de una compilación anterior.
 * **Dónde van.** Junto al archivo fuente, o en su directorio padre cuando el
   fuente está en una carpeta llamada `src` y la salida en una carpeta
   hermana (`src/game.lua` con `-o obj/game.asm` los pone en la carpeta del

@@ -259,7 +259,9 @@ into the place the XML expects it, `assemble`, and `packrom` into
   that is not in the `PATH`), `V32OPT_FLAGS` its options (default `-O3`;
   `-L lua` is always added), and `NO_OPT` (any value) skips it:
   `V32OPT_FLAGS=-Os ./Make.sh`, `NO_OPT=1 ./Make.sh`
-  (`set NO_OPT=1` before `Make.bat`).
+  (`set NO_OPT=1` before `Make.bat`). A skipped or failed optimized build
+  also deletes the `bin/gameOpt.v32` of an earlier build, so the twin in
+  `bin/` is always this build's.
 * **Where they go.** Beside the source file, or in its parent when the
   source is in a folder named `src` and the output is in a sibling folder
   (`src/game.lua`, `-o obj/game.asm` puts them in the project folder, not
