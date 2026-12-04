@@ -1,5 +1,9 @@
 # Changelog
 
+## 20261204-dev
+Found while writing the v32sim tutorial's chapter on Lua debugging.
+- **Fix: `-g` marked the runtime library with the program's last line.** After `;@src -` (the end of the user's code) `src_marker_end()` left the current line set, so the runtime routines that are emitted one instruction at a time (`__malloc`, `__malloc_bump`, `__strcat_alloc`, ...) got `;@src FILE:LASTLINE` again. In v32sim a backtrace taken inside the allocator (a watchpoint on the heap pointer) showed `game_loop (game.lua:LAST)` on top of the real caller, and `step` could land on the wrong line. The line is reset after `;@src -` (`src/emit.c`); the runtime now has no source line (`??` / `-` in the debug files). The generated code is unchanged: the 225 programs of `testing/` compile to the same instructions with and without `-g` (only `;@src` lines differ). Test: `tests/debug/src_markers.sh` (ctest `debug/src_markers`).
+
 ## 20261203-dev
 - **Docs: `spr()`'s `x`, `y` place the region's hotspot**, not its top-left corner (`doc/API.md`, es, fr). The two are the same only for a region that has the default hotspot.
 

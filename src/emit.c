@@ -260,6 +260,11 @@ void src_marker_end (void)
         fprintf (out(), ";@src -\n");
         g_marked_line = 0;
     }
+    // What follows has no Lua source until a statement says otherwise: without
+    // this, the runtime routines that are emitted instruction by instruction
+    // (__malloc and others) got a ';@src FILE:LINE' marker for the program's
+    // last line, and a debugger put the allocator on that line.
+    g_current_lua_line = 0;
 }
 
 int hint_bp_offset (const char *access)

@@ -594,6 +594,10 @@ if(BUILD_TESTING)
     add_test(NAME hints/diagnostics
              COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/hints/hints.sh" "$<TARGET_FILE:v32lua>")
 
+    # -g: the runtime library (__malloc ...) carries no ;@src line of the user's program.
+    add_test(NAME debug/src_markers
+             COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/debug/src_markers.sh" "$<TARGET_FILE:v32lua>")
+
     file(GLOB programs "${CMAKE_CURRENT_SOURCE_DIR}/testing/fail/*.lua")
     file(MAKE_DIRECTORY "${V32LUA_TEST_OUT}/fail")
     foreach(program IN LISTS programs)
