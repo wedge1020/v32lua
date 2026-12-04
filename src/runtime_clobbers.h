@@ -29,7 +29,7 @@ static const struct { const char *label; const char *regs; } runtime_clobbers[] 
     { "__builtin_pico8_btn", "R0" },
     { "__builtin_pico8_camera", "R0" },
     { "__builtin_pico8_circfill", "R0" },
-    { "__builtin_pico8_cls", "R0,R2" },
+    { "__builtin_pico8_cls", "R0" },
     { "__builtin_pico8_count", "R0" },
     { "__builtin_pico8_del", "R0,R3-R13" },
     { "__builtin_pico8_flip", "R0,R3-R13" },

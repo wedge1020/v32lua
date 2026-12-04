@@ -17,7 +17,7 @@ How. Each routine is walked instruction by instruction over its control-flow gra
 holds the caller's value" or not; and the stack of what was PUSHed since the entry
 ("the caller's R3", or "something else"). A register is written by an instruction that
 has it as destination (MOV, IN, LEA, POP, arithmetic, comparisons -- they leave a
-boolean in the destination --, conversions...), by MOVS/SETS/CMPS (R0-R2 too), and by a
+boolean in the destination --, conversions...), by MOVS/SETS/CMPS (CR, SR and DR: R11-R13), and by a
 CALL to a routine that clobbers it. `PUSH R3` ... `POP R3` restores R3 when what is
 popped is the caller's R3: that is the "saves every register it touches" pattern.
 At every RET the registers that do not hold the caller's value are the routine's
@@ -114,11 +114,13 @@ def compiler_calls():
 def written(op, ops):
     """registers an instruction writes (not counting CALL)"""
     w = set()
-    if op in ("MOVS", "SETS"): return {0, 1, 2}
+    # the string instructions advance their pointers and count: CR = R11, SR = R12, DR = R13 (v32sim's
+    # decode.c; SETS leaves SR alone, but counting it keeps the table simple and safe). Not R0-R2.
+    if op in ("MOVS", "SETS"): return {11, 12, 13}
     if CLASS.get(op) == "W1" and ops:
         r = reg_index(ops[0])
         if r is not None: w.add(r)
-        if op == "CMPS": w |= {0, 1, 2}
+        if op == "CMPS": w |= {11, 12, 13}
     return w
 
 class State:
