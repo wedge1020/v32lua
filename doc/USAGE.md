@@ -254,6 +254,12 @@ into the place the XML expects it, `assemble`, and `packrom` into
   (`v32opt`, `assemble`, `packrom` of `gameOpt.xml` into `bin/gameOpt.v32`)
   runs only if `v32opt` is found; otherwise it is skipped and the script
   still succeeds. A failure inside the optimized steps is only a warning.
+* **Three variables control the optimized build**, as in the scripts v32as
+  and v32cc write: `V32OPT` names the optimizer (default `v32opt`, for one
+  that is not in the `PATH`), `V32OPT_FLAGS` its options (default `-O3`;
+  `-L lua` is always added), and `NO_OPT` (any value) skips it:
+  `V32OPT_FLAGS=-Os ./Make.sh`, `NO_OPT=1 ./Make.sh`
+  (`set NO_OPT=1` before `Make.bat`).
 * **Where they go.** Beside the source file, or in its parent when the
   source is in a folder named `src` and the output is in a sibling folder
   (`src/game.lua`, `-o obj/game.asm` puts them in the project folder, not

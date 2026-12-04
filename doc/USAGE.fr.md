@@ -269,6 +269,12 @@ vers `bin/game.v32`. Chaque commande est suivie de `|| abort_build`
   vers `bin/gameOpt.v32`) ne s'exécute que si `v32opt` est trouvé ; sinon
   elle est ignorée et le script réussit quand même. Un échec dans les
   étapes optimisées n'est qu'un avertissement.
+* **Trois variables contrôlent la compilation optimisée**, comme dans les
+  scripts de v32as et v32cc : `V32OPT` nomme l'optimiseur (par défaut
+  `v32opt`, pour un optimiseur absent du `PATH`), `V32OPT_FLAGS` ses options
+  (par défaut `-O3` ; `-L lua` est toujours ajouté) et `NO_OPT` (n'importe
+  quelle valeur) la saute : `V32OPT_FLAGS=-Os ./Make.sh`, `NO_OPT=1 ./Make.sh`
+  (`set NO_OPT=1` avant `Make.bat`).
 * **Où ils vont.** À côté du fichier source, ou dans son parent quand la
   source est dans un dossier nommé `src` et la sortie dans un dossier voisin
   (`src/game.lua` avec `-o obj/game.asm` les place dans le dossier du

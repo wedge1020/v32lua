@@ -423,12 +423,17 @@ static void write_script (FILE *f, int bat, const Plan *plan)
     // ---- the optimized build, only when v32opt is installed
     if (bat)
     {
-        put (f, bat, "\nwhere v32opt >nul 2>nul\n");
+        put (f, bat, "\nREM V32OPT names another v32opt, V32OPT_FLAGS changes its options (default -O3),\n");
+        put (f, bat, "REM and NO_OPT skips the optimized build\n");
+        put (f, bat, "if not defined V32OPT set V32OPT=v32opt\n");
+        put (f, bat, "if not defined V32OPT_FLAGS set V32OPT_FLAGS=-O3\n");
+        put (f, bat, "if defined NO_OPT goto :skipopt\n");
+        put (f, bat, "where \"%%V32OPT%%\" >nul 2>nul\n");
         put (f, bat, "if errorlevel 1 goto :noopt\n");
         put (f, bat, "\necho.\n");
         put (f, bat, "echo Build the optimized cart (v32opt)\n");
         put (f, bat, "echo --------------------------\n");
-        put (f, bat, "v32opt -L lua -O3 -o %s %s || goto :optfailed\n", word (1, plan->asm_opt), word (1, plan->asm_file));
+        put (f, bat, "\"%%V32OPT%%\" -L lua %%V32OPT_FLAGS%% -o %s %s || goto :optfailed\n", word (1, plan->asm_opt), word (1, plan->asm_file));
         put (f, bat, "assemble%s %s -o %s || goto :optfailed\n", dbg, word (1, plan->asm_opt), word (1, plan->vbin_opt));
         put (f, bat, "packrom %s -o %s || goto :optfailed\n", word (1, plan->xml_opt), word (1, plan->rom_opt));
         put (f, bat, "goto :succeeded\n");
@@ -438,7 +443,11 @@ static void write_script (FILE *f, int bat, const Plan *plan)
         put (f, bat, "goto :succeeded\n");
         put (f, bat, "\n:noopt\n");
         put (f, bat, "echo.\n");
-        put (f, bat, "echo v32opt was not found in your PATH: skipping the optimized build\n");
+        put (f, bat, "echo %%V32OPT%% was not found in your PATH: skipping the optimized build\n");
+        put (f, bat, "goto :succeeded\n");
+        put (f, bat, "\n:skipopt\n");
+        put (f, bat, "echo.\n");
+        put (f, bat, "echo NO_OPT is set: skipping the optimized build\n");
         put (f, bat, "goto :succeeded\n");
         put (f, bat, "\n:failed\n");
         put (f, bat, "echo.\n");
@@ -451,11 +460,18 @@ static void write_script (FILE *f, int bat, const Plan *plan)
     }
     else
     {
-        put (f, bat, "\nif command -v v32opt >/dev/null 2>&1; then\n");
+        put (f, bat, "\n# V32OPT names another v32opt, V32OPT_FLAGS changes its options (default -O3),\n");
+        put (f, bat, "# and NO_OPT skips the optimized build\n");
+        put (f, bat, "V32OPT=\"${V32OPT:-v32opt}\"\n");
+        put (f, bat, "V32OPT_FLAGS=\"${V32OPT_FLAGS:--O3}\"\n");
+        put (f, bat, "if [ -n \"$NO_OPT\" ]; then\n");
+        put (f, bat, "    echo\n");
+        put (f, bat, "    echo \"NO_OPT is set: skipping the optimized build\"\n");
+        put (f, bat, "elif command -v \"$V32OPT\" >/dev/null 2>&1; then\n");
         put (f, bat, "    echo\n");
         put (f, bat, "    echo Build the optimized cart \\(v32opt\\)\n");
         put (f, bat, "    echo --------------------------\n");
-        put (f, bat, "    if v32opt -L lua -O3 -o %s %s \\\n", word (0, plan->asm_opt), word (0, plan->asm_file));
+        put (f, bat, "    if \"$V32OPT\" -L lua $V32OPT_FLAGS -o %s %s \\\n", word (0, plan->asm_opt), word (0, plan->asm_file));
         put (f, bat, "       && assemble%s %s -o %s \\\n", dbg, word (0, plan->asm_opt), word (0, plan->vbin_opt));
         put (f, bat, "       && packrom %s -o %s; then\n", word (0, plan->xml_opt), word (0, plan->rom_opt));
         put (f, bat, "        :\n");
@@ -465,7 +481,7 @@ static void write_script (FILE *f, int bat, const Plan *plan)
         put (f, bat, "    fi\n");
         put (f, bat, "else\n");
         put (f, bat, "    echo\n");
-        put (f, bat, "    echo \"v32opt was not found in your PATH: skipping the optimized build\"\n");
+        put (f, bat, "    echo \"$V32OPT was not found in your PATH: skipping the optimized build\"\n");
         put (f, bat, "fi\n");
         put (f, bat, "\necho\n");
         put (f, bat, "echo BUILD SUCCESSFUL\n");

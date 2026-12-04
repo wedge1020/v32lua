@@ -263,6 +263,12 @@ las opciones que diste, convierten cada `--#texture` / `--#sound` con
   `bin/gameOpt.v32`) solo se ejecuta si se encuentra `v32opt`; si no, se
   omite y el script termina con éxito. Un fallo en los pasos optimizados es
   solo un aviso.
+* **Tres variables controlan la compilación optimizada**, como en los
+  scripts de v32as y v32cc: `V32OPT` nombra el optimizador (por defecto
+  `v32opt`, para uno que no está en el `PATH`), `V32OPT_FLAGS` sus opciones
+  (por defecto `-O3`; `-L lua` se añade siempre) y `NO_OPT` (cualquier
+  valor) la omite: `V32OPT_FLAGS=-Os ./Make.sh`, `NO_OPT=1 ./Make.sh`
+  (`set NO_OPT=1` antes de `Make.bat`).
 * **Dónde van.** Junto al archivo fuente, o en su directorio padre cuando el
   fuente está en una carpeta llamada `src` y la salida en una carpeta
   hermana (`src/game.lua` con `-o obj/game.asm` los pone en la carpeta del

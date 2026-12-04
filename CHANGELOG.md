@@ -1,6 +1,8 @@
 # Changelog
 
 ## 20261204-dev
+- **The generated `Make.sh` / `Make.bat` take `V32OPT`, `V32OPT_FLAGS` and `NO_OPT`**, like the scripts v32as and v32cc write (found while writing the v32opt tutorial). The optimizer line was fixed at `v32opt -L lua -O3`; now `V32OPT` names the optimizer (default `v32opt`), `V32OPT_FLAGS` its options (default `-O3`, `-L lua` always added) and `NO_OPT` skips the optimized build (`NO_OPT is set: skipping the optimized build`). With none of them set the scripts build what they built before. `src/buildscript.c`; `doc/USAGE*.md` section 6; test `tests/xml/build_scripts.sh` (the three variables against stub tools).
+
 Found while writing the v32sim tutorial's chapter on Lua debugging.
 - **Fix: `-g` marked the runtime library with the program's last line.** After `;@src -` (the end of the user's code) `src_marker_end()` left the current line set, so the runtime routines that are emitted one instruction at a time (`__malloc`, `__malloc_bump`, `__strcat_alloc`, ...) got `;@src FILE:LASTLINE` again. In v32sim a backtrace taken inside the allocator (a watchpoint on the heap pointer) showed `game_loop (game.lua:LAST)` on top of the real caller, and `step` could land on the wrong line. The line is reset after `;@src -` (`src/emit.c`); the runtime now has no source line (`??` / `-` in the debug files). The generated code is unchanged: the 225 programs of `testing/` compile to the same instructions with and without `-g` (only `;@src` lines differ). Test: `tests/debug/src_markers.sh` (ctest `debug/src_markers`).
 

@@ -64,14 +64,16 @@ has t2/Make.sh 'png2vircon src/textures/ship.png -o obj/ship.vtex || abort_build
 has t2/Make.sh 'wav2vircon src/sounds/vroom.wav -o obj/vroom.vsnd || abort_build'
 has t2/Make.sh 'assemble obj/game.asm -o obj/game.vbin || abort_build'
 has t2/Make.sh 'packrom obj/game.xml -o bin/game.v32 || abort_build'
-has t2/Make.sh 'command -v v32opt'
+has t2/Make.sh 'command -v "$V32OPT"'
+has t2/Make.sh 'V32OPT_FLAGS="${V32OPT_FLAGS:--O3}"'
 has t2/Make.sh 'command -v v32lua'
-has t2/Make.sh 'v32opt -L lua -O3 -o obj/gameOpt.asm obj/game.asm'
+has t2/Make.sh '"$V32OPT" -L lua $V32OPT_FLAGS -o obj/gameOpt.asm obj/game.asm'
 has t2/Make.sh 'packrom obj/gameOpt.xml -o bin/gameOpt.v32'
 has t2/Make.sh 'BUILD SUCCESSFUL'
 has t2/Make.bat 'v32lua --no-build-scripts --rate 44100 -o obj\game.asm src\game.lua || goto :failed'
 has t2/Make.bat 'png2vircon src\textures\ship.png -o obj\ship.vtex || goto :failed'
-has t2/Make.bat 'where v32opt'
+has t2/Make.bat 'where "%V32OPT%"'
+has t2/Make.bat '"%V32OPT%" -L lua %V32OPT_FLAGS% -o obj\gameOpt.asm obj\game.asm'
 has t2/Make.bat 'where v32lua'
 has t2/Make.bat 'BUILD FAILED'
 grep -q "$(printf '\r')" t2/Make.bat || no "Make.bat lacks CR LF line ends"
@@ -99,6 +101,21 @@ printf '#!/bin/sh\necho "v32opt $*" >> "%s/calls.txt"\n' "$work" > "$stubs/v32op
 : > calls.txt
 out=$(PATH="$stubs:/usr/bin:/bin" t2/Make.sh 2>&1) || no "Make.sh failed with v32opt: $out"
 grep -q 'packrom obj/gameOpt.xml -o bin/gameOpt.v32' calls.txt || no "optimized path did not run"
+grep -q 'v32opt -L lua -O3 -o obj/gameOpt.asm obj/game.asm' calls.txt || no "v32opt not run with -L lua -O3"
+# V32OPT_FLAGS and V32OPT
+: > calls.txt
+out=$(V32OPT_FLAGS="-O2 -v" PATH="$stubs:/usr/bin:/bin" t2/Make.sh 2>&1) || no "Make.sh failed with V32OPT_FLAGS: $out"
+grep -q 'v32opt -L lua -O2 -v -o obj/gameOpt.asm' calls.txt || no "V32OPT_FLAGS ignored"
+cp "$stubs/v32opt" "$work/myopt"; rm "$stubs/v32opt"
+: > calls.txt
+out=$(V32OPT="$work/myopt" PATH="$stubs:/usr/bin:/bin" t2/Make.sh 2>&1) || no "Make.sh failed with V32OPT: $out"
+grep -q 'packrom obj/gameOpt.xml' calls.txt || no "V32OPT ignored"
+mv "$work/myopt" "$stubs/v32opt"
+# NO_OPT
+: > calls.txt
+out=$(NO_OPT=1 PATH="$stubs:/usr/bin:/bin" t2/Make.sh 2>&1) || no "Make.sh failed with NO_OPT: $out"
+echo "$out" | grep -q 'NO_OPT is set' || no "NO_OPT not reported"
+grep -q 'packrom obj/gameOpt.xml' calls.txt && no "NO_OPT did not skip the optimized build"
 # a failing tool aborts
 printf '#!/bin/sh\nexit 1\n' > "$stubs/assemble"
 out=$(PATH="$stubs:/usr/bin:/bin" t2/Make.sh 2>&1) && no "Make.sh ignored a failing tool"
