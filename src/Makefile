@@ -1,6 +1,6 @@
 # --- Toolchain ---
 # You can freely change this to: CC = clang
-CC = gcc
+CC = cc
 LEX = flex
 YACC = bison
 
