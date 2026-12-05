@@ -193,9 +193,14 @@ Both layers' known gaps are listed in the README roadmap and `doc/PICO8.md`,
   same sources; `ctest` only checks that tests compile (and that
   `testing/fail/` programs are refused).
 - Tests: `make tests` compiles, assembles with `assemble`, packs and runs
-  every `testing/*/NN_*.lua` on **v32sim**, comparing globals named
-  `number_*`/`string_*`/`boolean_*`/`hex_*` to the `=== EXPECTED OUTPUT ===`
-  block in the file. It needs the Vircon32 DevTools and v32sim on `PATH`.
+  every `testing/*/NN_*.lua` on **v32sim** (`--turbo`, frame-limited, with a
+  blank memory card; `testing/run_tests.sh`), comparing globals named
+  `number_*`/`string_*`/`boolean_*` (or `bool_*`)/`hex_*`, by name, to the
+  `=== EXPECTED OUTPUT ===` block in the file. It needs the Vircon32 DevTools and
+  v32sim (20261205-dev or newer for every test to pass) on `PATH`.
+  `tests/loops/for_errors.sh bin/v32lua` checks the numeric-`for` panics there.
+  Expected values must be what the console does: check on `v32orun --bios B
+  --cart C` (real GPU/SPU/memory card) when in doubt.
   `tests/hints/hints.sh bin/v32lua` (`hints/diagnostics`, no DevTools) covers
   malformed hints, tilemap paths, `-o` folders, the `main()` WAIT warning and
   the `os`/`io`/`coroutine`/`debug`/`utf8`/`package`/string-method errors.
@@ -216,7 +221,9 @@ Both layers' known gaps are listed in the README roadmap and `doc/PICO8.md`,
   `__debugN:` labels). Compiler-refusal cases go in `testing/fail/`. A test needing
   more than 30 frames says `--@ frames: N` in its header; a test that must end in a
   panic screen (`__arena_err_*`, `__oom_handler`) has a `=== EXPECTED TRAP ===` /
-  `label: NAME` block instead of values (`unittest.py` only; `run_tests.sh` skips it).
+  `label: NAME` block instead of (or, placed before it, with) the values. A test
+  that needs sounds declares `--#sound` hints and `--@ stub-sounds: N` (N samples
+  of silence, written by `run_tests.sh`).
 - Layout: `src/node/*.c` AST node codegen, `src/intrinsics/*.c` built-in
   calls and `ioports.*` paths (add new ones here), `src/emit.c` assembly and
   XML printing, `src/pathutil.c` path helpers for the XML, `src/buildscript.c` Make.sh/Make.bat, `src/main.c` options

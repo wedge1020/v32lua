@@ -430,4 +430,4 @@ AND  R6, TABLE_ARRAYSIZE
 
 ---
 
-*Document version: 1.0 | Last updated: December 4, 2026 | Compiler: 20261204-dev*
+*Document version: 1.0 | Last updated: December 5, 2026 | Compiler: 20261205-dev*

@@ -23,7 +23,7 @@ LUA
 has bios.xml 'type="bios"'
 has bios.asm '0x10000000'
 has bios.asm 'CALL  __function_error_handler'
-has Make.sh 'v32lua --no-build-scripts -b '
+has Make.sh '"$V32LUA" --no-build-scripts -b '
 has Make.sh 'assemble -b bios.asm'
 has Make.bat 'assemble -b bios.asm'
 # the vector is the first code in the file

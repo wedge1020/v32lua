@@ -6,20 +6,34 @@
 --@ set_channel_position, assign_channel_sound, play_sound_in_channel,
 --@ and play_sound's stopped-channel search.
 --@
---@ v32sim properties this is written against (all confirmed against
---@ the simulator): every channel reads channel_stopped (0x40) with
---@ default speed 1 and position 0; the SPU Play/Pause/Stop commands
---@ are accepted but do NOT transition channel state in the emulator
---@ (on hardware play_channel would move the channel to playing), and
---@ volume/speed/loop writes are not retained for reading. So the
---@ playback commands at the bottom are smoke calls -- verified to
---@ compile and run without halting, with nothing scraped -- while
---@ everything with an observable register effect is asserted above.
---@ play_sound(17) returns 0 because channel 0 is the first stopped
---@ channel it finds; on hardware with channel 0 busy it would hand
---@ back the next free one (or -1 when all 16 are busy -- unreachable
---@ in v32sim, where states never leave stopped).
+--@ The console's rules this is written against: every channel starts
+--@ stopped (0x40) with speed 1, position 0 and no sound (-1); a sound
+--@ can only be assigned to a stopped channel, and only if the cartridge
+--@ has it. So the cartridge declares 18 sounds: run_tests.sh writes
+--@ them as 4410 samples of silence. play_sound(17) returns 0 because
+--@ channel 0 is the first stopped channel it finds. The playback
+--@ commands at the bottom are smoke calls: nothing is scraped after
+--@ them.
+--@ stub-sounds: 4410
 
+--#sound stub_snd00 "stub_snd00.wav"
+--#sound stub_snd01 "stub_snd01.wav"
+--#sound stub_snd02 "stub_snd02.wav"
+--#sound stub_snd03 "stub_snd03.wav"
+--#sound stub_snd04 "stub_snd04.wav"
+--#sound stub_snd05 "stub_snd05.wav"
+--#sound stub_snd06 "stub_snd06.wav"
+--#sound stub_snd07 "stub_snd07.wav"
+--#sound stub_snd08 "stub_snd08.wav"
+--#sound stub_snd09 "stub_snd09.wav"
+--#sound stub_snd10 "stub_snd10.wav"
+--#sound stub_snd11 "stub_snd11.wav"
+--#sound stub_snd12 "stub_snd12.wav"
+--#sound stub_snd13 "stub_snd13.wav"
+--#sound stub_snd14 "stub_snd14.wav"
+--#sound stub_snd15 "stub_snd15.wav"
+--#sound stub_snd16 "stub_snd16.wav"
+--#sound stub_snd17 "stub_snd17.wav"
 --#include "../../lib/audio.lua"
 
 function main()
@@ -42,9 +56,7 @@ function main()
     -- === Test 3: set_channel_position / get_channel_position round ===
     -- === trip. set_channel_* follow audio.h's select-then-act shape: ===
     -- === they take only the value and act on the SELECTED channel, so ===
-    -- === channel 2 is selected first (same-channel round trip only: ===
-    -- === v32sim keeps one shared position register rather than ===
-    -- === per-channel storage) ===
+    -- === channel 2 is selected first ===
     select_channel(2)
     set_channel_position(100)
     number_pos_roundtrip = get_channel_position(2)  -- 100
@@ -63,11 +75,9 @@ function main()
     number_playsound_ch    = play_sound(17)      -- 0: first stopped channel
     number_playsound_sound = ioports.spu.chansound  -- 17: assigned there
 
-    -- === Test 7: playback commands -- smoke calls; v32sim accepts ===
-    -- === the SPU commands but never moves state away from stopped, ===
-    -- === so there is nothing observable to scrape (see header). The ===
-    -- === set_channel_* calls select their channel first, per the ===
-    -- === select-then-act convention ===
+    -- === Test 7: playback commands -- smoke calls, nothing is ===
+    -- === scraped after them. The set_channel_* calls select their ===
+    -- === channel first, per the select-then-act convention ===
     play_channel(6)
     pause_channel(6)
     stop_channel(6)

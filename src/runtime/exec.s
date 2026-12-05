@@ -310,7 +310,8 @@ __panic_uint_done:
 ;; __builtin_cart_restart: TIC-80 reset() / PICO-8 run() -- start the cart
 ;; over, as the BIOS hands it over: hardware back to its defaults, a black
 ;; screen, the next frame, then the cart's first instruction with a fresh
-;; stack. Global/heap/layer state is re-created by the cart's own start-up
+;; stack (the start-up code sets it to the same place on every boot).
+;; Global/heap/layer state is re-created by the cart's own start-up
 ;; code (which already assumes nothing about RAM -- the BIOS leaves it dirty).
 ;; Never returns.
 ;; ===========================================================================
@@ -326,6 +327,6 @@ __builtin_cart_restart:
     OUT   GPU_ClearColor, 0xFF000000
     OUT   GPU_Command, GPUCommand_ClearScreen
     WAIT
-    MOV   SP, 0x003FFFFF                ; where the BIOS starts the stack
+    MOV   SP, 0x003FFFFF                ; the top of RAM
     MOV   BP, SP
     JMP   V32_CART_PAGE                 ; the cart's first instruction

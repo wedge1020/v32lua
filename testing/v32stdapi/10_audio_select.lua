@@ -3,18 +3,23 @@
 --@ Exercises the selection and configuration half of audio.h:
 --@ select_sound/select_channel with their get_selected_* readbacks,
 --@ the per-sound loop configuration (set_sound_loop, set_sound_loop_
---@ start, set_sound_loop_end -- all confirmed readable back through
---@ ioports.spu in v32sim), and the global volume pair.
+--@ start, set_sound_loop_end -- read back through ioports.spu), and
+--@ the global volume pair.
 --@
 --@ All DEFAULT reads happen before any configuration writes on
---@ purpose: v32sim keeps the selected-sound register at -1 ("none")
---@ and the selected channel at 0 on a fresh cart, and the global
---@ volume reads 1 until it is written. The one deliberate smoke
---@ call at the end (set_global_volume) is NOT followed by a readback
---@ because v32sim does not retain SPU volume writes for reading --
---@ on real hardware the write lands; here only the call itself
---@ (compile + port write, no crash) can be verified.
+--@ purpose: the selected sound starts at -1 (the BIOS sound), the
+--@ selected channel at 0 and the global volume at 1. The one smoke
+--@ call at the end (set_global_volume) is not read back.
+--@
+--@ The console ignores the selection of a sound the cartridge does not
+--@ have, so the cartridge declares four: run_tests.sh writes them as
+--@ 4410 samples of silence (long enough for the loop points below).
+--@ stub-sounds: 4410
 
+--#sound stub_snd00 "stub_snd00.wav"
+--#sound stub_snd01 "stub_snd01.wav"
+--#sound stub_snd02 "stub_snd02.wav"
+--#sound stub_snd03 "stub_snd03.wav"
 --#include "../../lib/audio.lua"
 
 function main()
@@ -48,8 +53,7 @@ function main()
     set_sound_loop_end(2000)
     number_loopend = ioports.spu.loopend            -- 2000 (samples)
 
-    -- === Test 4: set_global_volume -- smoke call only; v32sim does ===
-    -- === not keep volume writes readable, so nothing is scraped ===
+    -- === Test 4: set_global_volume -- smoke call only ===
     set_global_volume(0.5)
 
     print(10, 0,   "--- SPU selection/configuration unit test ---")

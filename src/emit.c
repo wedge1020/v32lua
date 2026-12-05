@@ -1,3 +1,4 @@
+#include "v32build.h"
 #include "v32lua.h"
 
 // In emit.c, replace all 1024-byte buffers with 8192:
@@ -594,8 +595,9 @@ void emit_runtime_init(FILE *out) {
 //     directories as it takes to tell them apart: textures/ship.png followed
 //     by textures/extra/ship.png gives ship.vtex and extra/ship.vtex (the
 //     latter expected in <xml dir>/extra/). The first one to claim a name
-//     keeps the short form; only two assets whose whole paths collapse to the
-//     same name still draw a warning.
+//     keeps the short form. Two source files that directories cannot tell
+//     apart (ship.png and ship.jpg in one folder) get a suffix, ship.vtex and
+//     ship_2.vtex, with a warning.
 //
 // With preserve_paths (--xml-preserve-paths):
 //
@@ -683,6 +685,56 @@ static char *xml_name_with_depth (const char *full, int depth, int *total)
     return joined;
 }
 
+// Two names that differ only in case are one file on Windows.
+static int xml_same_name (const char *a, const char *b)
+{
+    for (; *a && *b; a++, b++)
+    {
+        if (tolower ((unsigned char) *a) != tolower ((unsigned char) *b)) return 0;
+    }
+    return *a == *b;
+}
+
+// A source file to be converted, as opposed to one that is a .vtex / .vsnd already (a hint naming the converted
+// file and one naming its .png / .wav are the same asset) or one the compiler makes itself.
+static int xml_is_source (const CARTresource *r)
+{
+    return !r->generated && v32b_kind (r->filename, 0) != V32B_NATIVE && v32b_kind (r->filename, 1) != V32B_NATIVE;
+}
+
+static int xml_name_taken (char **names, CARTresource **res, int count, int i, const char *name)
+{
+    for (int j = 0; j < count; j++)
+    {
+        if (j != i && names[j] != NULL && xml_same_name (names[j], name) &&
+            strcmp (res[j]->filename, res[i]->filename) != 0) return 1;
+    }
+    return 0;
+}
+
+// Directories cannot tell ship.png and ship.jpg apart: the later one becomes ship_2 (`names[i]` is replaced).
+static void xml_suffix_name (char **names, CARTresource **res, int count, int i, int j,
+                             const char *tag, const char *ext)
+{
+    char *stem = replace_extension (names[i], "");
+    char *next = malloc (strlen (stem) + strlen (ext) + 16);
+    int   n    = 2;
+
+    if (next == NULL) { fprintf (stderr, "Compiler Error: Memory allocation failed for XML path.\n"); exit (2); }
+    do sprintf (next, "%s_%d%s", stem, n++, ext);
+    while (xml_name_taken (names, res, count, i, next));
+    if (g_xml_warn_collisions)
+    {
+        fprintf (stderr, "---- warning: %s '%s' and '%s' would both be '%s' in the XML: '%s' is written as '%s' ----\n",
+                 tag, res[j]->var_name ? res[j]->var_name : "<unnamed>",
+                 res[i]->var_name ? res[i]->var_name : "<unnamed>", names[i],
+                 res[i]->var_name ? res[i]->var_name : "<unnamed>", next);
+    }
+    free (stem);
+    free (names[i]);
+    names[i] = next;
+}
+
 // The XML path of every resource in the list, in order (malloc'd array of
 // malloc'd strings, `count` long; the caller frees). See the notes above.
 char **cart_xml_resolve_names (CARTresource *head, int count, const char *tag,
@@ -722,10 +774,19 @@ char **cart_xml_resolve_names (CARTresource *head, int count, const char *tag,
                 names[i] = path_relative_to (xml_dir, from_src);
                 free (from_src);
             }
+            for (int j = 0; j < i; j++)
+            {
+                if (xml_same_name (names[j], names[i]) && strcmp (res[j]->filename, res[i]->filename) != 0 &&
+                    xml_is_source (res[i]) && xml_is_source (res[j]))
+                {
+                    xml_suffix_name (names, res, count, i, j, tag, ext);
+                    break;
+                }
+            }
             continue;
         }
 
-        int depth = 1, total = 1, clash;
+        int depth = 1, total = 1, clash, suffix = -1;
         for (;;)
         {
             free (names[i]);
@@ -733,10 +794,17 @@ char **cart_xml_resolve_names (CARTresource *head, int count, const char *tag,
             clash    = 0;
             for (int j = 0; j < i; j++)
             {
-                if (strcmp (names[j], names[i]) != 0) continue;
+                if (!xml_same_name (names[j], names[i])) continue;
                 if (strcmp (res[j]->filename, res[i]->filename) == 0) continue;   // the very same file listed twice
                 clash = 1;
-                if (depth >= total && g_xml_warn_collisions)
+                if (xml_is_source (res[i]) && xml_is_source (res[j]))
+                {
+                    char *a = path_dirname (res[i]->filename), *b = path_dirname (res[j]->filename);
+                    if (depth >= total || strcmp (a, b) == 0) suffix = j;
+                    free (a);
+                    free (b);
+                }
+                if (suffix < 0 && depth >= total && g_xml_warn_collisions)
                 {
                     fprintf (stderr, "---- warning: %s '%s' and '%s' both become '%s' in the XML ----\n",
                              tag, res[j]->var_name ? res[j]->var_name : "<unnamed>",
@@ -744,6 +812,7 @@ char **cart_xml_resolve_names (CARTresource *head, int count, const char *tag,
                 }
                 break;
             }
+            if (suffix >= 0) { xml_suffix_name (names, res, count, i, suffix, tag, ext); break; }
             if (!clash || depth >= total) break;
             depth++;
         }
@@ -819,6 +888,19 @@ char *cart_xml_filename (const char *output_filename, const char *source_filenam
 // = the optimized one). The optimized cart uses --titleopt / --#titleopt
 // when given, else the title with " [optimized]" added -- unless
 // --no-diff-opt-title / --#no-diff-opt-title keeps it the same.
+//
+// packrom refuses a title of more than CART_TITLE_MAX bytes (the ROM header
+// holds 64 with the terminator), so longer ones are cut to fit.
+#define CART_TITLE_MAX  63
+
+// cut `s` to at most `max` bytes without splitting a UTF-8 character
+static void cut_title (char *s, size_t max)
+{
+    if (strlen (s) <= max) return;
+    while (max > 0 && ((unsigned char) s[max] & 0xC0) == 0x80) max--;
+    s[max] = '\0';
+}
+
 static void cart_title_for_variant (const char *variant, char *out, size_t size)
 {
     static const char suffix[] = " [optimized]";
@@ -839,10 +921,18 @@ static void cart_title_for_variant (const char *variant, char *out, size_t size)
     }
     else
     {
-        // A long title is cut so the whole fits (cart_title's size).
-        int room = (int) (sizeof (cart_title) - 1 - slen);
-        snprintf (out, size, "%.*s%s", room, cart_title, suffix);
+        // A long title is cut so that the suffix still fits.
+        char base[sizeof (cart_title)];
+        snprintf (base, sizeof (base), "%s", cart_title);
+        cut_title (base, CART_TITLE_MAX - slen);
+        snprintf (out, size, "%s%s", base, suffix);
     }
+    if (variant[0] == '\0' && strlen (out) > CART_TITLE_MAX)
+    {
+        compiler_warning (ERR_SEMANTIC, -1, "cartridge title cut to %d characters "
+                          "(packrom accepts no more)", CART_TITLE_MAX);
+    }
+    cut_title (out, CART_TITLE_MAX);
 }
 
 // Writes one XML. `variant` is "" for the plain build and "Opt" for the

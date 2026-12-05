@@ -1051,6 +1051,12 @@ void generate_program (ASTNode *head)
         emit_asm ("\n");
     }
     emit_asm (";; --- Compiled Code Entry Vector ---\n");
+    // The stack starts at the top of RAM. The console resets SP there, but the
+    // BIOS hands a cartridge over with some of its own words still on it; the
+    // cart never returns to the BIOS, and this way the first boot and a
+    // reset() / run() (exec.s __builtin_cart_restart) start the same.
+    emit_asm ("MOV  SP, 0x003FFFFF\n");
+    emit_asm ("MOV  BP, SP\n");
     // Cartridge layout check. NaN-boxed values carry 22-bit ROM offsets, and
     // a closure is a function-tagged value with bit 21 (BOXED_CLOSURE_FLAG)
     // set -- so a plain function whose code sits 2M words or more into the

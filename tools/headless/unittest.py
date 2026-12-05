@@ -2,7 +2,7 @@
 # unittest.py file.lua [file.lua ...]  -- run testing/ unit tests headless.
 #
 # Same contract as testing/run_tests.sh (v32sim): every global whose name is
-# <type>_<...> (number_/string_/boolean_/hex_) is scraped after the cart
+# <type>_<...> (number_/string_/boolean_ or bool_/hex_) is scraped after the cart
 # halts and compared against the "=== EXPECTED OUTPUT ===" block.
 # Formats mirror v32sim's d/f (%.4f), d/s ("..." with \xHH escapes),
 # d/B (true/false) and d (0xXXXXXXXX).
@@ -15,10 +15,14 @@
 # The cart is run with --expect-reach LABEL and passes if it reaches one
 # (counts as 1 test). If EXPECTED OUTPUT is present too, the globals are
 # checked as well (the -D dump is printed after the label is reached).
-# Unlike run_tests.sh the comparison is by NAME, not by line order, so one
-# missing variable doesn't cascade into a run of false failures.
+# As in run_tests.sh the comparison is by NAME, not by line order.
+# The SPU stand-in runs with --spu-state (V32_SPU_STATE=0 turns it off). The
+# stand-ins still miss a few checks that need the real devices (they pass on
+# v32sim): api/06 bool_result08, api/07 bool_result11 (every gamepad port
+# reads as connected), v32stdapi/10 and 11 (SPU defaults, sound selection).
 import sys, os, re, struct, subprocess
 T = os.path.dirname(os.path.abspath(__file__))
+os.environ.setdefault('V32_SPU_STATE', '1')
 args = sys.argv[1:]; verbose = False; frames = '30'
 if '-v' in args: verbose = True; args.remove('-v')
 if '-f' in args: i = args.index('-f'); frames = args[i + 1]; del args[i:i + 2]
@@ -29,7 +33,7 @@ def fmt(kind, raw, estr):
         f = struct.unpack('<f', struct.pack('<I', u))[0]
         return 'nan' if f != f else '%.4f' % f     # v32sim d/f shows nil as nan
     if kind == 'hex': return '0x%08X' % u
-    if kind == 'boolean':
+    if kind in ('boolean', 'bool'):
         return {0xFFC00001: 'false', 0xFFC00002: 'true', 0xFFC00000: 'nil'}.get(u, 'raw:0x%08X' % u)
     if kind == 'string':
         if u == 0xFFC00000: return 'nil'
@@ -45,7 +49,7 @@ for test in args:
     want = {}
     if at is not None:
         for l in src[at + 1:]:
-            m = re.match(r'^\s*((number|string|boolean|hex)_\w+):\s?(.*?)\s*$', l)
+            m = re.match(r'^\s*((number|string|boolean|bool|hex)_\w+):\s?(.*?)\s*$', l)
             if m: want[m.group(1)] = (m.group(2), m.group(3))
     labels = []
     if tat is not None:

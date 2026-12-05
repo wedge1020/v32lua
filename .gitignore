@@ -28,6 +28,8 @@
 /testing/**/*.want*
 /testing/**/*.have*
 /testing/**/*.output
+/testing/**/*.diff
+/testing/**/*.memc
 /testing/**/*.vtex
 /testing/**/*.vsnd
 /testing/**/Make.sh

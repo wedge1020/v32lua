@@ -1,19 +1,22 @@
 #include "v32lua.h"
 #include "buildscript.h"
+#include "v32build.h"
 
 #ifndef _WIN32
 #include <sys/stat.h>
 #endif
 
 // ----------------------------------------------------------------------------
-// Make.sh / Make.bat
+// Make.sh / Make.bat / Makefile
 //
 // The scripts repeat the steps the Vircon32 DevTools need, in the form the
 // ecosystem's own projects use (see the tools' sample Make.sh / Make.bat):
-// compile (v32lua, which also writes the XML), convert the textures and
-// sounds the --# hints name, assemble, pack. When v32opt is installed, the
-// optimized build (v32opt, assemble, pack of the Opt XML) follows; without
-// it that path is skipped. The scripts check for v32lua first.
+// compile (v32lua, which also writes the XML), assemble, convert the textures
+// and sounds the --# hints name, pack. When v32opt is installed, the optimized
+// build (v32opt, assemble, pack of the Opt XML) is made too; without it that
+// path is skipped. The messages, the tool variables and the choice between the
+// stock converters and MEDIAtoVIRCON are in v32build.h, shared with v32as,
+// v32cc and v32c++.
 //
 // All paths in a script are relative to the script's own folder (it changes
 // into it first), so it works from anywhere.
@@ -25,7 +28,7 @@ typedef struct
 {
     char *src;              // file to convert / copy, relative to the script folder
     char *dest;             // where the XML expects it, likewise
-    int   convert;          // 1: run png2vircon / wav2vircon on src; 0: copy src to dest
+    int   kind;             // V32B_STOCK / V32B_MEDIA: convert src; V32B_NATIVE: copy src to dest
     int   is_texture;
 } Asset;
 
@@ -36,11 +39,15 @@ typedef struct
     char          *asm_file, *asm_opt;
     char          *vbin,     *vbin_opt;
     char          *xml,      *xml_opt;
+    char          *dep;                     // the -MD file of the Makefile
     char          *rom,      *rom_opt;      // bin/game.v32, bin/gameOpt.v32
     char         **dirs;                    // folders to create
     int            ndirs;
     Asset         *assets;
     int            nassets;
+    v32b_assets    convs;                   // what the assets need (v32build.h)
+    char         **made;                    // files v32lua itself writes beside the XML (PICO-8/TIC-80 art)
+    int            nmade;
     const BuildOpt *opts;
     int            nopts;
     char          *script_dir;              // absolute
@@ -90,13 +97,6 @@ static char *resolve_asset (const char *hint, const char *src_dir, int preserve_
     return dup_or_die (hint);
 }
 
-static const char *extension_of (const char *path)
-{
-    const char *dot = strrchr (path, '.');
-    const char *sep = path_basename (path);
-    return (dot != NULL && dot >= sep) ? dot : "";
-}
-
 // Relative to the script folder, '/' separated. Caller frees.
 static char *rel (const Plan *plan, const char *path)
 {
@@ -105,80 +105,119 @@ static char *rel (const Plan *plan, const char *path)
 
 // ---- quoting ---------------------------------------------------------------
 
-// A rotating set of buffers, so several words can be used in one printf.
-static const char *word (int bat, const char *s)
-{
-    static char *ring[16];
-    static int   next;
-    int          safe   = 1;
-    size_t       n      = strlen (s);
-    char        *out;
+// A growing string: each script is rendered into one, then compared with the file on disk.
+typedef struct { char *text; size_t len, cap; } Buf;
 
-    next = (next + 1) % 16;
-    free (ring[next]);
-    ring[next] = out = malloc (n * 4 + 4);
-    if (out == NULL) { fprintf (stderr, "Compiler Error: out of memory\n"); exit (2); }
+static void add (Buf *b, const char *s, size_t n)
+{
+    if (b->len + n + 1 > b->cap)
+    {
+        b->cap  = (b->len + n + 1) * 2;
+        b->text = realloc (b->text, b->cap);
+        if (b->text == NULL) { fprintf (stderr, "Compiler Error: out of memory\n"); exit (2); }
+    }
+    memcpy (b->text + b->len, s, n);
+    b->len += n;
+    b->text[b->len] = '\0';
+}
+
+static void put (Buf *b, const char *s) { add (b, s, strlen (s)); }
+
+static void put_text (void *ud, const char *s) { put (ud, s); }     // for v32build.h
+
+// A word of a script line: for a POSIX shell, 'single quotes' (with ' written as '\''); for a batch file,
+// "double quotes" around anything unusual, a doubled %, and (for a path) backslashes.
+static void put_word (Buf *b, int bat, int is_path, const char *s)
+{
+    int safe = *s != '\0';
 
     for (const char *c = s; *c; c++)
     {
-        if (!(isalnum ((unsigned char) *c) || strchr ("_./+-:@,=", *c))) safe = 0;
+        if (!(isalnum ((unsigned char) *c) || strchr ("_./+-:@,=", *c) || (bat && *c == '\\'))) safe = 0;
     }
-    if (n == 0) safe = 0;
-
-    char *w = out;
-    if (bat)
+    if (!safe) put (b, bat ? "\"" : "'");
+    for (const char *c = s; *c; c++)
     {
-        // Windows: backslashes, "double quotes" around anything unusual, and a doubled %.
-        if (!safe) *w++ = '"';
-        for (const char *c = s; *c; c++)
-        {
-            if (*c == '/') *w++ = '\\';
-            else if (*c == '%') { *w++ = '%'; *w++ = '%'; }
-            else *w++ = *c;
-        }
-        if (!safe) *w++ = '"';
+        if (bat && *c == '/' && is_path) put (b, "\\");
+        else if (bat && *c == '%') put (b, "%%");
+        else if (!bat && !safe && *c == '\'') put (b, "'\\''");
+        else add (b, c, 1);
     }
-    else
-    {
-        // POSIX shell: 'single quotes', with ' written as '\''.
-        if (!safe) *w++ = '\'';
-        for (const char *c = s; *c; c++)
-        {
-            if (!safe && *c == '\'') { memcpy (w, "'\\''", 4); w += 4; }
-            else *w++ = *c;
-        }
-        if (!safe) *w++ = '\'';
-    }
-    *w = '\0';
-    return out;
+    if (!safe) put (b, bat ? "\"" : "'");
 }
 
-// printf into the script; a Windows batch file gets CR LF line ends.
-static void put (FILE *f, int bat, const char *fmt, ...)
+// A rotating set of strings, so several words can be used in one statement.
+static const char *ring_keep (char *s)
 {
-    char    small[1024];
-    char   *buf = small;
-    va_list ap, ap2;
+    static char *ring[32];
+    static int   next;
 
-    va_start (ap, fmt);
-    va_copy (ap2, ap);
-    int need = vsnprintf (small, sizeof (small), fmt, ap);
-    va_end (ap);
-    if (need >= (int) sizeof (small))
-    {
-        buf = malloc ((size_t) need + 1);
-        if (buf == NULL) { fprintf (stderr, "Compiler Error: out of memory\n"); exit (2); }
-        vsnprintf (buf, (size_t) need + 1, fmt, ap2);
-    }
-    va_end (ap2);
-
-    for (const char *c = buf; *c; c++)
-    {
-        if (*c == '\n' && bat) fputc ('\r', f);
-        fputc (*c, f);
-    }
-    if (buf != small) free (buf);
+    next = (next + 1) % 32;
+    free (ring[next]);
+    return ring[next] = s;
 }
+
+// `s` (a path) as a word of Make.sh or Make.bat
+static const char *word (int bat, const char *s)
+{
+    Buf b = { 0 };
+    put (&b, "");
+    put_word (&b, bat, 1, s);
+    return ring_keep (b.text);
+}
+
+// a word of a Makefile recipe: quoted for the shell, '$' doubled for make
+static void put_mk (Buf *b, const char *s)
+{
+    Buf q = { 0 };
+    put (&q, "");
+    put_word (&q, 0, 0, s);
+    for (const char *c = q.text; *c; c++)
+    {
+        if (*c == '$') put (b, "$");
+        add (b, c, 1);
+    }
+    free (q.text);
+}
+
+static const char *mk_word (const char *s)
+{
+    Buf b = { 0 };
+    put (&b, "");
+    put_mk (&b, s);
+    return ring_keep (b.text);
+}
+
+// a Makefile target or prerequisite: spaces and '#' escaped, '$' doubled
+static void put_target (Buf *b, const char *s)
+{
+    for (const char *c = s; *c; c++)
+    {
+        if (*c == ' ' || *c == '#') put (b, "\\");
+        else if (*c == '$') put (b, "$");
+        add (b, c, 1);
+    }
+}
+
+static const char *target (const char *s)
+{
+    Buf b = { 0 };
+    put (&b, "");
+    put_target (&b, s);
+    return ring_keep (b.text);
+}
+
+// the strings of one statement, in order, ended by NULL
+static void putv (Buf *b, ...)
+{
+    va_list ap;
+    const char *s;
+
+    va_start (ap, b);
+    while ((s = va_arg (ap, const char *)) != NULL) put (b, s);
+    va_end (ap);
+}
+#define PUT(b, ...)  putv ((b), __VA_ARGS__, (const char *) NULL)
 
 // ---- the plan --------------------------------------------------------------
 
@@ -221,7 +260,15 @@ static void plan_assets (Plan *plan, CARTresource *head, int is_texture, const c
     int i = 0;
     for (CARTresource *r = head; r != NULL; r = r->next, i++)
     {
-        if (!r->generated)
+        if (r->generated)
+        {
+            char *path = join_path (xml_dir, names[i]);
+            plan->made = realloc (plan->made, sizeof (char *) * (size_t) (plan->nmade + 1));
+            if (plan->made == NULL) { fprintf (stderr, "Compiler Error: out of memory\n"); exit (2); }
+            plan->made[plan->nmade++] = rel (plan, path);
+            free (path);
+        }
+        else
         {
             char *dest_path = join_path (xml_dir, names[i]);
             char *dest      = rel (plan, dest_path);
@@ -233,45 +280,63 @@ static void plan_assets (Plan *plan, CARTresource *head, int is_texture, const c
             }
             if (!dup)
             {
-                // The hint names the raw file (image.png / sound.wav); one that
-                // already names the converted file may have the raw one beside it.
+                // The file to start from.  A .png / .wav hint, or one in another media format whose file is
+                // there, names it; a .vtex / .vsnd (or unknown) hint, or a media file that is not there, may
+                // have the raw .png / .wav beside it, else the converted file is copied.
                 char  *src_hint = dup_or_die (r->filename);
-                int    convert  = 0;
+                int    kind     = v32b_kind (src_hint, !is_texture);
 
-                if (strcasecmp (extension_of (src_hint), raw_ext) == 0)
+                if (kind == V32B_MEDIA)
                 {
-                    convert = 1;
+                    char *probe = resolve_asset (src_hint, src_dir, 0);
+                    if (!file_exists (probe)) kind = V32B_OTHER;
+                    free (probe);
                 }
-                else
+                if (kind == V32B_NATIVE || kind == V32B_OTHER)
                 {
                     char *stem_raw = replace_extension (src_hint, raw_ext);
                     char *probe    = resolve_asset (stem_raw, src_dir, 0);
+                    char *native   = replace_extension (r->filename, out_ext);
+                    char *there    = resolve_asset (native, src_dir, 0);
+
                     if (file_exists (probe))
                     {
                         free (src_hint);
-                        src_hint = stem_raw;
-                        convert  = 1;
+                        src_hint = dup_or_die (stem_raw);
+                        kind     = V32B_STOCK;
+                    }
+                    else if (file_exists (there) || v32b_kind (r->filename, !is_texture) != V32B_MEDIA)
+                    {
+                        free (src_hint);
+                        src_hint = dup_or_die (native);
+                        kind     = V32B_NATIVE;
                     }
                     else
                     {
-                        free (stem_raw);
-                        free (src_hint);
-                        src_hint = replace_extension (r->filename, out_ext);
+                        kind     = V32B_MEDIA;      // not there yet: converted when the script runs
                     }
-                    free (probe);
+                    free (stem_raw); free (probe); free (native); free (there);
                 }
 
                 char *src_path = resolve_asset (src_hint, src_dir, preserve_paths);
                 char *src      = rel (plan, src_path);
 
-                plan->assets = realloc (plan->assets, sizeof (Asset) * (size_t) (plan->nassets + 1));
-                if (plan->assets == NULL) { fprintf (stderr, "Compiler Error: out of memory\n"); exit (2); }
-                plan->assets[plan->nassets].src        = src;
-                plan->assets[plan->nassets].dest       = dup_or_die (dest);
-                plan->assets[plan->nassets].convert    = convert;
-                plan->assets[plan->nassets].is_texture = is_texture;
-                plan->nassets++;
-                add_dir_of (plan, dest);
+                if (kind == V32B_NATIVE && strcmp (src, dest) == 0)
+                {
+                    free (src);                     // already where the XML expects it
+                }
+                else
+                {
+                    plan->assets = realloc (plan->assets, sizeof (Asset) * (size_t) (plan->nassets + 1));
+                    if (plan->assets == NULL) { fprintf (stderr, "Compiler Error: out of memory\n"); exit (2); }
+                    plan->assets[plan->nassets].src        = src;
+                    plan->assets[plan->nassets].dest       = dup_or_die (dest);
+                    plan->assets[plan->nassets].kind       = kind;
+                    plan->assets[plan->nassets].is_texture = is_texture;
+                    plan->nassets++;
+                    v32b_count (&plan->convs, kind, !is_texture);
+                    add_dir_of (plan, dest);
+                }
                 free (src_path);
                 free (src_hint);
             }
@@ -285,249 +350,305 @@ static void plan_assets (Plan *plan, CARTresource *head, int is_texture, const c
 
 // ---- the scripts -----------------------------------------------------------
 
-static void write_command (FILE *f, int bat, const char *line)
+// assemble's options: -b (BIOS) and -g (debug map)
+static const char *assemble_flags (const Plan *plan)
 {
-    // sh:  <command> || abort_build        bat:  <command> || goto :failed
-    put (f, bat, "%s || %s\n", line, bat ? "goto :failed" : "abort_build");
+    return plan->bios ? (plan->debug_map ? " -b -g program" : " -b")
+                      : (plan->debug_map ? " -g program" : "");
 }
 
-static void write_script (FILE *f, int bat, const Plan *plan)
+// The v32lua command, after the program's name, up to (not with) "-o".  --no-build-scripts: building must not
+// rewrite (and so undo edits to) the script that is running.  style: 0 sh, 1 bat, 2 make.
+static void put_compile_options (Buf *f, int style, const Plan *plan)
 {
-    char     line[4096];
-    int      have_tex = 0, have_snd = 0;
-    // assemble's options: -b (BIOS) and -g (debug map)
-    const char *dbg   = plan->bios ? (plan->debug_map ? " -b -g program" : " -b")
-                                   : (plan->debug_map ? " -g program" : "");
-
-    for (int i = 0; i < plan->nassets; i++)
+    PUT (f, " --no-build-scripts", plan->bios ? " -b" : "", plan->debug_map ? " -g" : "");
+    for (int i = 0; i < plan->nopts; i++)
     {
-        if (plan->assets[i].is_texture) have_tex = 1; else have_snd = 1;
-    }
+        const BuildOpt *o = &plan->opts[i];
 
-    if (bat)
-    {
-        put (f, bat, "@echo off\n");
-        put (f, bat, "REM " GENERATED_MARK " " VERSION " for %s.\n", plan->input);
-        put (f, bat, "REM Edit freely: v32lua leaves a Make.bat it did not write alone, and\n");
-        put (f, bat, "REM --no-build-scripts stops it writing these.\n");
-        put (f, bat, "cd /d \"%%~dp0\"\n");
-        put (f, bat, "\n");
-        put (f, bat, "REM v32lua is needed to build this project\n");
-        put (f, bat, "where v32lua >nul 2>nul\n");
-        put (f, bat, "if errorlevel 1 (\n");
-        put (f, bat, "    echo.\n");
-        put (f, bat, "    echo ERROR: v32lua is needed to build this project, but it was not found in your PATH\n");
-        put (f, bat, "    goto :failed\n");
-        put (f, bat, ")\n");
-        put (f, bat, "\n");
-        put (f, bat, "REM create the output folders if non existing, since\n");
-        put (f, bat, "REM the development tools will not create them themselves\n");
-        for (int i = 0; i < plan->ndirs; i++)
+        PUT (f, " ", o->flag);
+        if (o->value != NULL)
         {
-            put (f, bat, "if not exist %s mkdir %s\n", word (1, plan->dirs[i]), word (1, plan->dirs[i]));
+            char *v = o->is_path ? rel (plan, o->value) : dup_or_die (o->value);
+            put (f, " ");
+            if (style == 2) put_mk (f, v);
+            else put_word (f, style, o->is_path, v);
+            free (v);
         }
     }
-    else
-    {
-        put (f, bat, "#!/bin/bash\n");
-        put (f, bat, "# " GENERATED_MARK " " VERSION " for %s.\n", plan->input);
-        put (f, bat, "# Edit freely: v32lua leaves a Make.sh it did not write alone, and\n");
-        put (f, bat, "# --no-build-scripts stops it writing these.\n");
-        put (f, bat, "\n");
-        put (f, bat, "# define an abort function to call on error\n");
-        put (f, bat, "abort_build()\n{\n    echo\n    echo BUILD FAILED\n    exit 1\n}\n");
-        put (f, bat, "\n");
-        put (f, bat, "# work from the folder this script is in\n");
-        put (f, bat, "cd \"$(dirname \"$0\")\" || abort_build\n");
-        put (f, bat, "\n");
-        put (f, bat, "# v32lua is needed to build this project\n");
-        put (f, bat, "if ! command -v v32lua >/dev/null 2>&1; then\n");
-        put (f, bat, "    echo\n");
-        put (f, bat, "    echo \"ERROR: v32lua is needed to build this project, but it was not found in your PATH\"\n");
-        put (f, bat, "    abort_build\n");
-        put (f, bat, "fi\n");
-        put (f, bat, "\n");
-        put (f, bat, "# create the output folders if non existing, since\n");
-        put (f, bat, "# the development tools will not create them themselves\n");
-        for (int i = 0; i < plan->ndirs; i++)
-        {
-            put (f, bat, "mkdir -p %s\n", word (0, plan->dirs[i]));
-        }
-    }
+}
 
-    // ---- compile
-    put (f, bat, "\n%s\n", bat ? "echo." : "echo");
-    put (f, bat, "echo Compile the Lua code\n");
-    put (f, bat, "echo --------------------------\n");
-    {
-        // --no-build-scripts: building must not rewrite (and so undo edits to) this script
-        int n = snprintf (line, sizeof (line), "v32lua --no-build-scripts%s%s", plan->bios ? " -b" : "", plan->debug_map ? " -g" : "");
-        for (int i = 0; i < plan->nopts && n < (int) sizeof (line) - 1; i++)
-        {
-            const BuildOpt *o = &plan->opts[i];
-            n += snprintf (line + n, sizeof (line) - (size_t) n, " %s", o->flag);
-            if (o->value != NULL)
-            {
-                char *v = o->is_path ? rel (plan, o->value) : dup_or_die (o->value);
-                n += snprintf (line + n, sizeof (line) - (size_t) n, " %s", word (bat, v));
-                free (v);
-            }
-        }
-        snprintf (line + n, sizeof (line) - (size_t) n, " -o %s %s", word (bat, plan->asm_file), word (bat, plan->input));
-        write_command (f, bat, line);
-    }
+static void section (Buf *f, int bat, const char *title)
+{
+    if (bat) PUT (f, "\r\necho.\r\necho ", title, "\r\necho --------------------------\r\n");
+    else     PUT (f, "\necho\necho ", title, "\necho --------------------------\n");
+}
 
-    // ---- assets
-    for (int pass = 1; pass >= 0; pass--)      // textures, then sounds
+static void write_sh (Buf *f, const Plan *plan)
+{
+    const char *flags = assemble_flags (plan);
+
+    PUT (f, "#!/bin/bash\n"
+            "# " GENERATED_MARK " " VERSION " for ", plan->input, ".\n"
+            "# Edit freely: v32lua leaves a Make.sh it did not write alone, and\n"
+            "# --no-build-scripts stops it writing these.\n\n");
+    v32b_sh_start (put_text, f);
+    v32b_sh_tool (put_text, f, "V32LUA", "v32lua");
+    put (f, "need_tool assemble\n");
+    v32b_sh_tools (put_text, f, &plan->convs);
+    v32b_sh_opt (put_text, f);
+    put (f, "\n# create the output folders, since the development tools will not\n");
+    for (int i = 0; i < plan->ndirs; i++) PUT (f, "mkdir -p ", word (0, plan->dirs[i]), "\n");
+    PUT (f, "# an optimized cartridge from an earlier build is not current: it is made again below, or not at all\n"
+            "rm -f ", word (0, plan->rom_opt), "\n");
+
+    section (f, 0, "Compile the Lua code");
+    put (f, "\"$V32LUA\"");
+    put_compile_options (f, 0, plan);
+    PUT (f, " -o ", word (0, plan->asm_file), " ", word (0, plan->input), " || abort_build\n");
+    PUT (f, "if [ \"$HAVE_OPT\" = 1 ]; then\n    \"$V32OPT\" -L lua $V32OPT_FLAGS -o ", word (0, plan->asm_opt), " ",
+         word (0, plan->asm_file), " || { echo \"" V32B_MSG_OPT_FAIL "\"; HAVE_OPT=0; }\nfi\n");
+
+    section (f, 0, "Assemble the ASM code");
+    PUT (f, "assemble", flags, " ", word (0, plan->asm_file), " -o ", word (0, plan->vbin), " || abort_build\n");
+    PUT (f, "if [ \"$HAVE_OPT\" = 1 ]; then\n    assemble", flags, " ", word (0, plan->asm_opt), " -o ",
+         word (0, plan->vbin_opt), " || { echo \"" V32B_MSG_ASM_FAIL "\"; HAVE_OPT=0; }\nfi\n");
+
+    if (plan->nassets > 0)
     {
-        if (!(pass ? have_tex : have_snd)) continue;
-        put (f, bat, "\n%s\n", bat ? "echo." : "echo");
-        put (f, bat, pass ? "echo Convert the PNG textures\n" : "echo Convert the WAV sounds\n");
-        put (f, bat, "echo --------------------------\n");
+        section (f, 0, "Convert the textures and sounds");
         for (int i = 0; i < plan->nassets; i++)
         {
             const Asset *a = &plan->assets[i];
-            if (a->is_texture != pass) continue;
-            if (a->convert)
-            {
-                snprintf (line, sizeof (line), "%s %s -o %s", pass ? "png2vircon" : "wav2vircon",
-                          word (bat, a->src), word (bat, a->dest));
-            }
-            else if (strcmp (a->src, a->dest) == 0)
-            {
-                continue;       // already where the XML expects it
-            }
-            else
-            {
-                snprintf (line, sizeof (line), "%s %s %s", bat ? "copy /y" : "cp",
-                          word (bat, a->src), word (bat, a->dest));
-                if (bat) strcat (line, " >nul");
-            }
-            write_command (f, bat, line);
+            v32b_sh_convert (put_text, f, a->kind, !a->is_texture, plan->bios, word (0, a->src), word (0, a->dest));
         }
     }
 
-    // ---- assemble and pack
-    put (f, bat, "\n%s\n", bat ? "echo." : "echo");
-    put (f, bat, "echo Assemble the ASM code\n");
-    put (f, bat, "echo --------------------------\n");
-    snprintf (line, sizeof (line), "assemble%s %s -o %s", dbg, word (bat, plan->asm_file), word (bat, plan->vbin));
-    write_command (f, bat, line);
-
-    put (f, bat, "\n%s\n", bat ? "echo." : "echo");
-    put (f, bat, "echo Pack the ROM\n");
-    put (f, bat, "echo --------------------------\n");
-    snprintf (line, sizeof (line), "packrom %s -o %s", word (bat, plan->xml), word (bat, plan->rom));
-    write_command (f, bat, line);
-
-    // ---- the optimized build, only when v32opt is installed
-    if (bat)
-    {
-        put (f, bat, "\nREM an optimized cart from an earlier build is not current: it is made again below, or not at all\n");
-        put (f, bat, "if exist %s del %s\n", word (1, plan->rom_opt), word (1, plan->rom_opt));
-        put (f, bat, "REM V32OPT names another v32opt, V32OPT_FLAGS changes its options (default -O3),\n");
-        put (f, bat, "REM and NO_OPT skips the optimized build\n");
-        put (f, bat, "if not defined V32OPT set V32OPT=v32opt\n");
-        put (f, bat, "if not defined V32OPT_FLAGS set V32OPT_FLAGS=-O3\n");
-        put (f, bat, "if defined NO_OPT goto :skipopt\n");
-        put (f, bat, "where \"%%V32OPT%%\" >nul 2>nul\n");
-        put (f, bat, "if errorlevel 1 goto :noopt\n");
-        put (f, bat, "\necho.\n");
-        put (f, bat, "echo Build the optimized cart (v32opt)\n");
-        put (f, bat, "echo --------------------------\n");
-        put (f, bat, "\"%%V32OPT%%\" -L lua %%V32OPT_FLAGS%% -o %s %s || goto :optfailed\n", word (1, plan->asm_opt), word (1, plan->asm_file));
-        put (f, bat, "assemble%s %s -o %s || goto :optfailed\n", dbg, word (1, plan->asm_opt), word (1, plan->vbin_opt));
-        put (f, bat, "packrom %s -o %s || goto :optfailed\n", word (1, plan->xml_opt), word (1, plan->rom_opt));
-        put (f, bat, "goto :succeeded\n");
-        put (f, bat, "\n:optfailed\n");
-        put (f, bat, "echo.\n");
-        put (f, bat, "echo WARNING: the optimized build failed; the regular cart was still built\n");
-        put (f, bat, "if exist %s del %s\n", word (1, plan->rom_opt), word (1, plan->rom_opt));
-        put (f, bat, "goto :succeeded\n");
-        put (f, bat, "\n:noopt\n");
-        put (f, bat, "echo.\n");
-        put (f, bat, "echo %%V32OPT%% was not found in your PATH: skipping the optimized build\n");
-        put (f, bat, "goto :succeeded\n");
-        put (f, bat, "\n:skipopt\n");
-        put (f, bat, "echo.\n");
-        put (f, bat, "echo NO_OPT is set: skipping the optimized build\n");
-        put (f, bat, "goto :succeeded\n");
-        put (f, bat, "\n:failed\n");
-        put (f, bat, "echo.\n");
-        put (f, bat, "echo BUILD FAILED\n");
-        put (f, bat, "exit /b 1\n");
-        put (f, bat, "\n:succeeded\n");
-        put (f, bat, "echo.\n");
-        put (f, bat, "echo BUILD SUCCESSFUL\n");
-        put (f, bat, "exit /b 0\n");
-    }
-    else
-    {
-        put (f, bat, "\n# an optimized cart from an earlier build is not current: it is made again below, or not at all\n");
-        put (f, bat, "rm -f %s\n", word (0, plan->rom_opt));
-        put (f, bat, "# V32OPT names another v32opt, V32OPT_FLAGS changes its options (default -O3),\n");
-        put (f, bat, "# and NO_OPT skips the optimized build\n");
-        put (f, bat, "V32OPT=\"${V32OPT:-v32opt}\"\n");
-        put (f, bat, "V32OPT_FLAGS=\"${V32OPT_FLAGS:--O3}\"\n");
-        put (f, bat, "if [ -n \"$NO_OPT\" ]; then\n");
-        put (f, bat, "    echo\n");
-        put (f, bat, "    echo \"NO_OPT is set: skipping the optimized build\"\n");
-        put (f, bat, "elif command -v \"$V32OPT\" >/dev/null 2>&1; then\n");
-        put (f, bat, "    echo\n");
-        put (f, bat, "    echo Build the optimized cart \\(v32opt\\)\n");
-        put (f, bat, "    echo --------------------------\n");
-        put (f, bat, "    if \"$V32OPT\" -L lua $V32OPT_FLAGS -o %s %s \\\n", word (0, plan->asm_opt), word (0, plan->asm_file));
-        put (f, bat, "       && assemble%s %s -o %s \\\n", dbg, word (0, plan->asm_opt), word (0, plan->vbin_opt));
-        put (f, bat, "       && packrom %s -o %s; then\n", word (0, plan->xml_opt), word (0, plan->rom_opt));
-        put (f, bat, "        :\n");
-        put (f, bat, "    else\n");
-        put (f, bat, "        echo\n");
-        put (f, bat, "        echo \"WARNING: the optimized build failed; the regular cart was still built\"\n");
-        put (f, bat, "        rm -f %s\n", word (0, plan->rom_opt));
-        put (f, bat, "    fi\n");
-        put (f, bat, "else\n");
-        put (f, bat, "    echo\n");
-        put (f, bat, "    echo \"$V32OPT was not found in your PATH: skipping the optimized build\"\n");
-        put (f, bat, "fi\n");
-        put (f, bat, "\necho\n");
-        put (f, bat, "echo BUILD SUCCESSFUL\n");
-    }
+    section (f, 0, "Pack the ROM");
+    PUT (f, "\"$PACKROM\" ", word (0, plan->xml), " -o ", word (0, plan->rom), " || abort_build\n");
+    PUT (f, "if [ \"$HAVE_OPT\" = 1 ]; then\n    \"$PACKROM\" ", word (0, plan->xml_opt), " -o ", word (0, plan->rom_opt),
+         " || { echo \"" V32B_MSG_PACK_FAIL "\"; rm -f ", word (0, plan->rom_opt), "; }\nfi\n");
+    put (f, "\necho\necho BUILD SUCCESSFUL\n");
 }
 
-// Writes `name` in the plan's script folder, unless a script v32lua did not
-// write is already there.
-static void write_one (const Plan *plan, const char *name, int bat, int verbose)
+static void write_bat (Buf *f, const Plan *plan)
+{
+    const char *flags = assemble_flags (plan);
+
+    PUT (f, "@echo off\r\n"
+            "REM " GENERATED_MARK " " VERSION " for ", plan->input, ".\r\n"
+            "REM Edit freely: v32lua leaves a Make.bat it did not write alone, and\r\n"
+            "REM --no-build-scripts stops it writing these.\r\n\r\n");
+    v32b_bat_start (put_text, f);
+    v32b_bat_tool (put_text, f, "V32LUA", "v32lua");
+    v32b_bat_need (put_text, f, "assemble");
+    v32b_bat_tools (put_text, f, &plan->convs);
+    v32b_bat_opt (put_text, f);
+    put (f, "\r\nREM create the output folders, since the development tools will not\r\n");
+    for (int i = 0; i < plan->ndirs; i++)
+    {
+        PUT (f, "if not exist ", word (1, plan->dirs[i]), " mkdir ", word (1, plan->dirs[i]), "\r\n");
+    }
+    PUT (f, "REM an optimized cartridge from an earlier build is not current: it is made again below, or not at all\r\n"
+            "if exist ", word (1, plan->rom_opt), " del ", word (1, plan->rom_opt), "\r\n");
+
+    section (f, 1, "Compile the Lua code");
+    put (f, "\"%V32LUA%\"");
+    put_compile_options (f, 1, plan);
+    PUT (f, " -o ", word (1, plan->asm_file), " ", word (1, plan->input), " || goto :failed\r\n");
+    PUT (f, "if \"%HAVE_OPT%\"==\"1\" \"%V32OPT%\" -L lua %V32OPT_FLAGS% -o ", word (1, plan->asm_opt), " ",
+         word (1, plan->asm_file), " || (echo " V32B_BAT_OPT_FAIL "& set HAVE_OPT=0)\r\n");
+
+    section (f, 1, "Assemble the ASM code");
+    PUT (f, "assemble", flags, " ", word (1, plan->asm_file), " -o ", word (1, plan->vbin), " || goto :failed\r\n");
+    PUT (f, "if \"%HAVE_OPT%\"==\"1\" assemble", flags, " ", word (1, plan->asm_opt), " -o ",
+         word (1, plan->vbin_opt), " || (echo " V32B_BAT_ASM_FAIL "& set HAVE_OPT=0)\r\n");
+
+    if (plan->nassets > 0)
+    {
+        section (f, 1, "Convert the textures and sounds");
+        for (int i = 0; i < plan->nassets; i++)
+        {
+            const Asset *a = &plan->assets[i];
+            v32b_bat_convert (put_text, f, a->kind, !a->is_texture, plan->bios, word (1, a->src), word (1, a->dest));
+        }
+    }
+
+    section (f, 1, "Pack the ROM");
+    PUT (f, "\"%PACKROM%\" ", word (1, plan->xml), " -o ", word (1, plan->rom), " || goto :failed\r\n");
+    PUT (f, "if \"%HAVE_OPT%\"==\"1\" \"%PACKROM%\" ", word (1, plan->xml_opt), " -o ", word (1, plan->rom_opt),
+         " || (echo " V32B_BAT_PACK_FAIL "& del ", word (1, plan->rom_opt), " 2>nul)\r\n");
+    v32b_bat_end (put_text, f);
+}
+
+static void mk_convs (Buf *f, const Plan *plan)
+{
+    for (int i = 0; i < plan->nassets; i++) PUT (f, " ", target (plan->assets[i].dest));
+}
+
+static void mk_dirs (Buf *f, const Plan *plan)
+{
+    put (f, "\t@mkdir -p");
+    for (int i = 0; i < plan->ndirs; i++) PUT (f, " ", mk_word (plan->dirs[i]));
+    put (f, "\n");
+}
+
+// "assemble FLAGS in -o out" as a recipe command (malloc'd)
+static char *mk_assemble (const Plan *plan, const char *in, const char *out)
+{
+    Buf b = { 0 };
+    PUT (&b, "assemble", assemble_flags (plan), " ", mk_word (in), " -o ", mk_word (out));
+    return b.text;
+}
+
+static void write_make (Buf *f, const Plan *plan)
+{
+    PUT (f, "# " GENERATED_MARK " " VERSION " for ", plan->input, ".\n"
+            "# Edit freely: v32lua leaves a Makefile it did not write alone, and\n"
+            "# --no-build-scripts stops it writing these.\n\n");
+    v32b_mk_tool (put_text, f, "V32LUA", "v32lua");
+    v32b_mk_head (put_text, f, &plan->convs);
+    v32b_mk_opt (put_text, f);
+    v32b_mk_all (put_text, f, target (plan->rom), target (plan->rom_opt), mk_word (plan->rom_opt));
+
+    put (f, "clean:\n\trm -f");
+    {
+        const char *made[] = { plan->asm_file, plan->vbin, plan->xml, plan->rom, plan->dep,
+                               plan->asm_opt, plan->vbin_opt, plan->xml_opt, plan->rom_opt };
+
+        for (int i = 0; i < 9; i++) PUT (f, " ", mk_word (made[i]));
+        {
+            Buf stamp = { 0 };
+            PUT (&stamp, plan->dep, ".made");
+            PUT (f, " ", mk_word (stamp.text));
+            free (stamp.text);
+        }
+        if (plan->debug_map)
+        {
+            const char *with[] = { plan->asm_file, plan->asm_opt, plan->vbin, plan->vbin_opt };
+            static const char *const ext[] = { ".debug", ".sym", ".vars" };
+
+            for (int i = 0; i < 4; i++)
+            {
+                for (int k = 0; k < 3; k++)
+                {
+                    Buf name = { 0 };
+                    PUT (&name, with[i], ext[k]);
+                    PUT (f, " ", mk_word (name.text));
+                    free (name.text);
+                }
+            }
+        }
+        for (int i = 0; i < plan->nmade; i++) PUT (f, " ", mk_word (plan->made[i]));
+        for (int i = 0; i < plan->nassets; i++) PUT (f, " ", mk_word (plan->assets[i].dest));
+    }
+
+    // one v32lua run writes the assembly and both definitions: the XML files depend on the assembly and have no
+    // recipe of their own, so a parallel or repeated make runs v32lua once
+    PUT (f, "\n\n", target (plan->xml), " ", target (plan->xml_opt), ": ", target (plan->asm_file), "\n\n");
+    PUT (f, target (plan->asm_file), ": ", target (plan->input), "\n\t$(call need,$(V32LUA))\n");
+    mk_dirs (f, plan);
+    put (f, "\t$(V32LUA)");
+    put_compile_options (f, 2, plan);
+    PUT (f, " -MD -MF ", mk_word (plan->dep), " -o ", mk_word (plan->asm_file), " ", mk_word (plan->input), "\n");
+    {
+        Buf stamp = { 0 };
+        PUT (&stamp, plan->dep, ".made");
+        PUT (f, "\t@touch ", mk_word (stamp.text), "\n\n");
+        v32b_mk_deps (put_text, f, target (plan->asm_file), mk_word (plan->asm_file), mk_word (stamp.text));
+        free (stamp.text);
+    }
+    PUT (f, target (plan->vbin), ": ", target (plan->asm_file), "\n\t$(call need,assemble)\n");
+    {
+        char *line = mk_assemble (plan, plan->asm_file, plan->vbin);
+        PUT (f, "\t", line, "\n\n");
+        free (line);
+    }
+
+    for (int i = 0; i < plan->nassets; i++)
+    {
+        const Asset *a   = &plan->assets[i];
+        char        *dir = path_dirname (a->dest);
+
+        v32b_mk_convert (put_text, f, a->kind, !a->is_texture, plan->bios, target (a->dest), target (a->src),
+                         mk_word (a->src), mk_word (a->dest), mk_word (dir));
+        free (dir);
+    }
+
+    PUT (f, target (plan->rom), ": ", target (plan->vbin), " ", target (plan->xml));
+    mk_convs (f, plan);
+    PUT (f, "\n\t$(call need,$(PACKROM))\n\t@mkdir -p bin\n\t$(PACKROM) ", mk_word (plan->xml), " -o ", mk_word (plan->rom), "\n\n");
+
+    put (f, "# the optimized cartridge: a step that fails is a warning, as in Make.sh, and make goes on\n");
+    PUT (f, target (plan->rom_opt), ": ", target (plan->asm_file), " ", target (plan->xml_opt));
+    mk_convs (f, plan);
+    put (f, "\n");
+    mk_dirs (f, plan);
+    {
+        Buf         opt = { 0 }, pack = { 0 };
+        const char *cmd[3];
+        const char *msg[3] = { V32B_MSG_OPT_FAIL, V32B_MSG_ASM_FAIL, V32B_MSG_PACK_FAIL };
+        char       *as     = mk_assemble (plan, plan->asm_opt, plan->vbin_opt);
+
+        PUT (&opt, "$(V32OPT) -L lua $(V32OPT_FLAGS) -o ", mk_word (plan->asm_opt), " ", mk_word (plan->asm_file));
+        PUT (&pack, "$(PACKROM) ", mk_word (plan->xml_opt), " -o ", mk_word (plan->rom_opt));
+        cmd[0] = opt.text;
+        cmd[1] = as;
+        cmd[2] = pack.text;
+        v32b_mk_twin (put_text, f, 3, cmd, msg, mk_word (plan->rom_opt));
+        free (opt.text); free (pack.text); free (as);
+    }
+    PUT (f, "# the files the source includes\n-include ", target (plan->dep), "\n");
+}
+
+// Writes `name` in the plan's script folder, unless a file v32lua did not
+// write is already there.  One that already holds this text is left as it is.
+static void write_one (const Plan *plan, const char *name, int format, int verbose)
 {
     char *path = join_path (plan->script_dir, name);
     FILE *old  = fopen (path, "rb");
+    Buf   text = { 0 };
+    int   same = 0;
+
+    if (format == BUILD_SCRIPT_BAT) write_bat (&text, plan);
+    else if (format == BUILD_SCRIPT_MAKE) write_make (&text, plan);
+    else write_sh (&text, plan);
 
     if (old != NULL)
     {
-        char head[600] = { 0 };
-        size_t got = fread (head, 1, sizeof (head) - 1, old);
+        char  *head = malloc (text.len + 600);
+        if (head == NULL) { fprintf (stderr, "Compiler Error: out of memory\n"); exit (2); }
+        size_t got  = fread (head, 1, text.len + 599, old);
         fclose (old);
         head[got] = '\0';
+        same = got == text.len && memcmp (head, text.text, got) == 0;
+        if (got > 599) head[599] = '\0';
         if (strstr (head, GENERATED_MARK) == NULL)
         {
-            compiler_warning (ERR_INTERNAL, -1,
-                "%s already exists and was not written by v32lua; leaving it alone "
-                "(--no-build-scripts stops this warning)", path);
-            free (path);
+            compiler_warning (ERR_SEMANTIC, -1,
+                "%s exists and was not generated by v32lua; leaving it alone "
+                "(--no-build-scripts silences this)", path);
+            free (head); free (text.text); free (path);
             return;
         }
+        free (head);
     }
 
-    FILE *f = fopen (path, "wb");
-    if (f == NULL)
+    if (!same)
     {
-        compiler_warning (ERR_INTERNAL, -1, "could not write build script '%s'", path);
-        free (path);
-        return;
+        path_make_parent_dirs (path);               // --build-script-dir may name a new folder
+        FILE *f = fopen (path, "wb");
+        if (f == NULL)
+        {
+            compiler_warning (ERR_SEMANTIC, -1, "could not write build script '%s'", path);
+            free (text.text); free (path);
+            return;
+        }
+        fwrite (text.text, 1, text.len, f);
+        fclose (f);
     }
-    write_script (f, bat, plan);
-    fclose (f);
 #ifndef _WIN32
-    if (!bat) chmod (path, 0755);
+    if (format == BUILD_SCRIPT_SH) chmod (path, 0755);
 #endif
     if (verbose)
     {
@@ -535,12 +656,14 @@ static void write_one (const Plan *plan, const char *name, int bat, int verbose)
         fprintf (stdout, "saving build script %s\n", shown);
         free (shown);
     }
+    free (text.text);
     free (path);
 }
 
 void emit_build_scripts (const char *output_filename, const char *source_filename,
                          int preserve_paths, int debug_map, int bios,
-                         const BuildOpt *opts, int nopts, int verbose)
+                         const BuildOpt *opts, int nopts, int formats,
+                         const char *dir_override, int verbose)
 {
     Plan   plan;
     char  *src_dir   = path_dirname (source_filename);
@@ -550,8 +673,10 @@ void emit_build_scripts (const char *output_filename, const char *source_filenam
 
     // Project folder: beside the source, or one up when the source is in
     // "src" and the output goes to a sibling folder (src/ and obj/).
+    // --build-script-dir names another.
     {
-        char *proj = path_project_dir (source_filename, output_filename);
+        char *proj = dir_override != NULL ? dup_or_die (dir_override)
+                                          : path_project_dir (source_filename, output_filename);
         plan.script_dir = path_absolute (proj);
         free (proj);
     }
@@ -560,6 +685,7 @@ void emit_build_scripts (const char *output_filename, const char *source_filenam
     plan.nopts      = nopts;
     plan.debug_map  = debug_map;
     plan.bios       = bios;
+    plan.convs.bios = bios;
 
     // Paths of the build, relative to the script folder.
     char *vbin_full  = replace_extension (output_filename, ".vbin");
@@ -578,6 +704,11 @@ void emit_build_scripts (const char *output_filename, const char *source_filenam
     plan.vbin_opt   = rel (&plan, vbin_opt);
     plan.xml        = rel (&plan, xml_full);
     plan.xml_opt    = rel (&plan, xml_opt);
+    {
+        char *dep = replace_extension (output_filename, ".d");
+        plan.dep  = rel (&plan, dep);
+        free (dep);
+    }
 
     char *rom_name     = malloc (strlen (base) + 16);
     char *rom_opt_name = malloc (strlen (base) + 20);
@@ -593,15 +724,81 @@ void emit_build_scripts (const char *output_filename, const char *source_filenam
     plan_assets (&plan, sounds_head,   0, xml_dir, src_dir, preserve_paths);
     add_dir_of (&plan, plan.xml);
 
-    write_one (&plan, "Make.sh",  0, verbose);
-    write_one (&plan, "Make.bat", 1, verbose);
+    if (formats & BUILD_SCRIPT_SH)   write_one (&plan, "Make.sh",  BUILD_SCRIPT_SH,   verbose);
+    if (formats & BUILD_SCRIPT_BAT)  write_one (&plan, "Make.bat", BUILD_SCRIPT_BAT,  verbose);
+    if (formats & BUILD_SCRIPT_MAKE) write_one (&plan, "Makefile", BUILD_SCRIPT_MAKE, verbose);
 
     for (int i = 0; i < plan.nassets; i++) { free (plan.assets[i].src); free (plan.assets[i].dest); }
     for (int i = 0; i < plan.ndirs; i++) free (plan.dirs[i]);
+    for (int i = 0; i < plan.nmade; i++) free (plan.made[i]);
+    free (plan.made); free (plan.dep);
     free (plan.assets); free (plan.dirs);
     free (plan.name); free (plan.input); free (plan.asm_file); free (plan.asm_opt);
     free (plan.vbin); free (plan.vbin_opt); free (plan.xml); free (plan.xml_opt);
     free (plan.rom); free (plan.rom_opt); free (plan.script_dir);
     free (vbin_full); free (asm_opt); free (vbin_opt); free (xml_full); free (xml_opt);
     free (xml_dir); free (src_dir); free (out_dir);
+}
+
+// ---- -MD / -MF -------------------------------------------------------------
+
+static void dep_word (FILE *f, const char *s)
+{
+    for (; *s; s++)
+    {
+        if (*s == ' ' || *s == '#') fputc ('\\', f);
+        else if (*s == '$') fputc ('$', f);
+        fputc (*s == '\\' ? '/' : *s, f);
+    }
+}
+
+static void dep_add (char ***list, int *n, const char *path)
+{
+    for (int i = 0; i < *n; i++)
+    {
+        if (strcmp ((*list)[i], path) == 0) return;
+    }
+    *list = realloc (*list, sizeof (char *) * (size_t) (*n + 1));
+    if (*list == NULL) { fprintf (stderr, "Compiler Error: out of memory\n"); exit (2); }
+    (*list)[(*n)++] = dup_or_die (path);
+}
+
+// A make rule: `target` depends on the source, the files --#include pulled in, the --#tilemap files and the
+// bezel art -- everything the compiler read -- with an empty rule for each of those, so that a deleted one does
+// not stop make.  0, or -1 with errno set.
+int write_dep_file (const char *file, const char *target_name, const char *input)
+{
+    char **deps = NULL;
+    int    n    = 0;
+
+    dep_add (&deps, &n, input);
+    for (int i = 0; i < g_line_map_count; i++) dep_add (&deps, &n, g_line_map[i].source_file);
+    for (TilemapAsset *t = tilemaps_head; t != NULL; t = t->next)
+    {
+        char *path = path_beside (input, t->filename);
+        dep_add (&deps, &n, path);
+        free (path);
+    }
+    if (pico8_bezel_file != NULL && pico8_bezel_enabled && runtime_req.needs_pico8)
+    {
+        char *beside = path_beside (input, pico8_bezel_file);
+        dep_add (&deps, &n, file_exists (pico8_bezel_file) ? pico8_bezel_file : beside);
+        free (beside);
+    }
+
+    int   rc = -1;
+    FILE *f  = path_make_parent_dirs (file) == 0 ? fopen (file, "w") : NULL;
+
+    if (f != NULL)
+    {
+        dep_word (f, target_name);
+        fputc (':', f);
+        for (int i = 0; i < n; i++) { fputc (' ', f); dep_word (f, deps[i]); }
+        fputc ('\n', f);
+        for (int i = 1; i < n; i++) { fputc ('\n', f); dep_word (f, deps[i]); fputs (":\n", f); }
+        rc = fclose (f) == 0 ? 0 : -1;
+    }
+    for (int i = 0; i < n; i++) free (deps[i]);
+    free (deps);
+    return rc;
 }

@@ -20,6 +20,7 @@
 //
 ////////////////////////////////////////////////////////////////////////////////////////
 
+#include "v32build.h"
 #include "v32lua.h"
 #include "intrinsics.h"
 #include <errno.h>
@@ -73,7 +74,7 @@ static void  print_usage (const char *prog_name)
     fprintf (stdout, "                     cart's own title (TIC-80 '-- title:', PICO-8's first\n");
     fprintf (stdout, "                     comment line) or the file name, prefixed with [PICO8] /\n");
     fprintf (stdout, "                     [TIC80] in those API modes\n");
-    fprintf (stdout, "  --titleopt <text>  Title of the optimized (v32opt) cartridge, <name>Opt.xml.\n");
+    fprintf (stdout, "  --titleopt <text>  (or --title-opt) Title of the optimized (v32opt) cartridge.\n");
     fprintf (stdout, "                     Default: the --#titleopt hint, else the title\n");
     fprintf (stdout, "                     + \" [optimized]\"\n");
     fprintf (stdout, "  --no-diff-opt-title\n");
@@ -134,12 +135,20 @@ static void  print_usage (const char *prog_name)
     fprintf (stdout, "                     the source is in src/ and the output in a sibling such as\n");
     fprintf (stdout, "                     obj/), and make <binary> the .vbin path relative to it\n");
     fprintf (stdout, "\nBuild scripts:\n");
-    fprintf (stdout, "  Make.sh and Make.bat (the usual Vircon32 build scripts: v32lua, png2vircon,\n");
-    fprintf (stdout, "  wav2vircon, assemble, packrom, and v32opt when installed) are written beside\n");
+    fprintf (stdout, "  Make.sh and Make.bat (the usual Vircon32 build scripts: v32lua, assemble,\n");
+    fprintf (stdout, "  png2vircon, wav2vircon, packrom, and v32opt when installed) are written beside\n");
     fprintf (stdout, "  the source file, or in its parent when the source is in src/ and the output\n");
-    fprintf (stdout, "  in a sibling folder such as obj/.\n");
+    fprintf (stdout, "  in a sibling folder such as obj/. Textures and sounds that are not .png/.wav\n");
+    fprintf (stdout, "  are converted with MEDIAtoVIRCON.\n");
+    fprintf (stdout, "  --build-scripts[=sh,bat,make]\n");
+    fprintf (stdout, "                     Which to write: Make.sh, Make.bat and/or a GNU Makefile\n");
+    fprintf (stdout, "                     (default sh,bat)\n");
+    fprintf (stdout, "  --build-script-dir <dir>\n");
+    fprintf (stdout, "                     Write the build scripts into dir\n");
     fprintf (stdout, "  --no-build-scripts\n");
-    fprintf (stdout, "                     Do not write Make.sh / Make.bat\n");
+    fprintf (stdout, "                     Write no build scripts\n");
+    fprintf (stdout, "  -MD, -MF <file>    Write a make dependency file (default: the output with .d)\n");
+    fprintf (stdout, "                     listing the source and every file it pulls in\n");
     fprintf (stdout, "\nCode generation:\n");
     fprintf (stdout, "  --no-direct-calls  Call named functions through __builtin_exec as before\n");
     fprintf (stdout, "                     instead of directly (a debugging switch)\n");
@@ -339,6 +348,10 @@ int  main (int  argc, char** argv)
     int         build_scripts      = V32LUA_DEFAULT_BUILD_SCRIPTS;   // --no-build-scripts
     BuildOpt    build_opts[32];           // options repeated in the generated scripts
     int         n_build_opts       = 0;
+    int         script_formats     = BUILD_SCRIPT_SH | BUILD_SCRIPT_BAT;   // --build-scripts=
+    const char *script_dir_option  = NULL;        // --build-script-dir
+    const char *dep_filename       = NULL;        // -MF
+    int         want_deps          = 0;           // -MD / -MF
 
     g_verbose_debug             = false;
     g_suppress_warnings         = !V32LUA_DEFAULT_WARNINGS;
@@ -357,7 +370,8 @@ int  main (int  argc, char** argv)
         } else if ((val = option_value(argc, argv, &i, "--title")) != NULL) {
             cli_title = val;
             RECORD_OPT ("--title", val, 0);
-        } else if ((val = option_value(argc, argv, &i, "--titleopt")) != NULL) {
+        } else if ((val = option_value(argc, argv, &i, "--titleopt")) != NULL ||
+                   (val = option_value(argc, argv, &i, "--title-opt")) != NULL) {     // the other tools' spelling
             snprintf (cart_title_opt, sizeof (cart_title_opt), "%.*s", (int) sizeof (cart_title_opt) - 1, val);
             cart_title_opt_set = true;
             g_cli_titleopt_set = true;
@@ -387,6 +401,23 @@ int  main (int  argc, char** argv)
             RECORD_OPT ("--hook-fn", val, 0);
         } else if (strcmp(argv[i], "--no-build-scripts") == 0) {
             build_scripts = 0;
+        } else if (strcmp(argv[i], "--build-scripts") == 0 || strncmp(argv[i], "--build-scripts=", 16) == 0) {
+            int sh, bat, make;
+            const char *bad = v32b_formats (argv[i][15] == '=' ? argv[i] + 16 : "sh,bat", &sh, &bat, &make);
+            if (bad != NULL) {
+                fprintf(stderr, "Compiler Error: unknown build script format '%s' (use sh, bat and/or make)\n", bad);
+                return 1;
+            }
+            script_formats = (sh ? BUILD_SCRIPT_SH : 0) | (bat ? BUILD_SCRIPT_BAT : 0) | (make ? BUILD_SCRIPT_MAKE : 0);
+            build_scripts  = 1;
+        } else if ((val = option_value(argc, argv, &i, "--build-script-dir")) != NULL) {
+            script_dir_option = val;
+        } else if (strcmp(argv[i], "-MD") == 0) {
+            want_deps = 1;
+        } else if (strcmp(argv[i], "-MF") == 0) {
+            if (i + 1 >= argc) { fprintf(stderr, "Compiler Error: -MF needs a file name\n"); return 1; }
+            dep_filename = argv[++i];
+            want_deps    = 1;
         } else if ((val = option_value(argc, argv, &i, "--rate")) != NULL ||
                    (val = option_value(argc, argv, &i, "--p8rate")) != NULL) {   // old name
             cli_rate = atoi(val);
@@ -688,8 +719,8 @@ int  main (int  argc, char** argv)
         }
         if (base == NULL) base = derive_cart_title_from_filename (input_filename);
         if (strncmp (base, prefix, strlen (prefix)) == 0) prefix = "";
-        // Long names are cut to fit cart_title (the XML title has no fixed
-        // limit; the memory-card label takes the first 20 characters anyway).
+        // Long names are cut to fit cart_title (the XML writer cuts further,
+        // to packrom's 63; the memory-card label takes the first 20).
         int room = (int) (sizeof (cart_title) - 1 - strlen (prefix));
         snprintf (cart_title, sizeof (cart_title), "%s%.*s", prefix, room, base);
         cart_title_was_set = true;
@@ -919,7 +950,17 @@ int  main (int  argc, char** argv)
     emit_cart_xml (output_filename, input_filename, xml_preserve_paths, verbose);
     if (build_scripts) {
         emit_build_scripts (output_filename, input_filename, xml_preserve_paths,
-                            g_debug_mode ? 1 : 0, g_bios_mode ? 1 : 0, build_opts, n_build_opts, verbose);
+                            g_debug_mode ? 1 : 0, g_bios_mode ? 1 : 0, build_opts, n_build_opts,
+                            script_formats, script_dir_option, verbose);
+    }
+    if (want_deps) {
+        char *def = dep_filename == NULL ? replace_extension (output_filename, ".d") : NULL;
+        if (write_dep_file (def != NULL ? def : dep_filename, output_filename, input_filename) != 0) {
+            fprintf (stderr, "Compiler Error: could not write the dependency file '%s': %s\n",
+                     def != NULL ? def : dep_filename, strerror (errno));
+            return 1;
+        }
+        free (def);
     }
 
     if (verbose)

@@ -35,7 +35,7 @@ LUA
     var=$(sed -n 's/^%define  var_reached  *\(0x[0-9A-Fa-f]*\)$/\1/p' "$name.asm")
     cvar=$(sed -n 's/^%define  var_count  *\(0x[0-9A-Fa-f]*\)$/\1/p' "$name.asm")
     printf 'd/f %s number_reached\nd/f %s number_count\n' "$var" "$cvar" > "$name.cmd"
-    v32sim -r --fast --max-frames=60 -C "$name.cmd" -L lua "$name.v32" </dev/null > "$name.out" 2>&1 || true
+    v32sim -r --turbo --max-frames=600 -C "$name.cmd" -L lua "$name.v32" </dev/null > "$name.out" 2>&1 || true
     reached=$(sed -n 's/.*:\(-\{0,1\}[0-9.]*\):number_reached$/\1/p' "$name.out")
     count=$(sed -n 's/.*:\(-\{0,1\}[0-9.]*\):number_count$/\1/p' "$name.out")
     ip=$(sed -n 's/^IP: \(0x[0-9A-Fa-f]*\)$/\1/p' "$name.out" | tr 'a-f' 'A-F' | sed 's/0X/0x/')
