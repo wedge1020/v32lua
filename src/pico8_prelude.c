@@ -1,5 +1,7 @@
 #include "v32lua.h"
 #include <ctype.h>
+#include <string.h>
+#include <strings.h>     // strncasecmp
 
 // ============================================================================
 // PICO-8 prelude: builtins written in (plain) Lua
@@ -348,6 +350,16 @@ static const char *stat_keys_code =
       "  return __p8_stat(n)\n"
       "end\n";
 
+// Case-insensitive strstr for a plain ASCII needle. strcasestr is a GNU/BSD extension that MinGW (the Windows
+// build) lacks, so it is written out here.
+static bool contains_nocase (const char *hay, const char *needle)
+{
+    size_t n = strlen (needle);
+    for (; *hay; hay++)
+        if (strncasecmp (hay, needle, n) == 0) return true;
+    return n == 0;
+}
+
 // Does the cart read the keyboard? (stat(30), stat(31), poke(0x5f2d...))
 static bool stat_keys_wanted (const char *src)
 {
@@ -361,7 +373,7 @@ static bool stat_keys_wanted (const char *src)
         if (a[0] == '3' && (a[1] == '0' || a[1] == '1') &&
             !isalnum ((unsigned char) a[2]) && a[2] != '.') return true;
     }
-    return strcasestr (src, "0x5f2d") != NULL;
+    return contains_nocase (src, "0x5f2d");
 }
 
 // Is `name` used as a whole identifier in src?
