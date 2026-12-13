@@ -36,6 +36,8 @@ v32lua \- compile a subset of Lua to Vircon32 assembly and cartridge XML
 .IR port ]
 .RB [ \-\-mouse
 .IR port ]
+.RB [ \-\-no\-runtime\-trim ]
+.RB [ \-\-runtime\-trim\-stats ]
 .RB [ \-\-bezel
 .IR art.png " | "
 .BR \-\-no\-bezel ]
@@ -396,6 +398,18 @@ hint
 .RB ( off
 or
 .BR on ).
+.TP
+.B \-\-no\-runtime\-trim
+Keep the whole runtime library in the output. By default the compiler keeps
+only the runtime routines and data that the program's code can reach,
+directly or through other runtime routines, and drops the rest, as a linker
+drops unused objects; the kept routines are unchanged. A comment above the
+runtime in the
+.I .asm
+says how much was kept.
+.TP
+.B \-\-runtime\-trim\-stats
+Print on standard error how many runtime routines and lines were kept.
 .TP
 .B \-\-version
 Print version, author, and project URL information, and exit

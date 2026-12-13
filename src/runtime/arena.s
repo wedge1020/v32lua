@@ -275,7 +275,7 @@ __arena_err_escape:
     MOV  R0, __const_str_panic_banner
     OR   R0, BOXED_ROMSTRING
     PUSH R0
-    CALL __builtin_print
+    CALL __print_string
 
     MOV  R0, 20
     PUSH R0
@@ -284,7 +284,7 @@ __arena_err_escape:
     MOV  R0, __arena_str_err_escape
     OR   R0, BOXED_ROMSTRING
     PUSH R0
-    CALL __builtin_print
+    CALL __print_string
 
     MOV  R0, 20
     PUSH R0
@@ -293,7 +293,7 @@ __arena_err_escape:
     MOV  R0, __arena_str_err_escape2
     OR   R0, BOXED_ROMSTRING
     PUSH R0
-    CALL __builtin_print
+    CALL __print_string
 
     MOV  R0, 20
     PUSH R0
@@ -302,7 +302,7 @@ __arena_err_escape:
     MOV  R0, __arena_str_value_at
     OR   R0, BOXED_ROMSTRING
     PUSH R0
-    CALL __builtin_print
+    CALL __print_string
     MOV  R0, 260
     PUSH R0
     MOV  R0, 70
@@ -318,7 +318,7 @@ __arena_err_escape:
     MOV  R0, __arena_str_container_at
     OR   R0, BOXED_ROMSTRING
     PUSH R0
-    CALL __builtin_print
+    CALL __print_string
     MOV  R0, 260
     PUSH R0
     MOV  R0, 90
@@ -334,7 +334,7 @@ __arena_err_escape:
     MOV  R0, __arena_str_floor_at
     OR   R0, BOXED_ROMSTRING
     PUSH R0
-    CALL __builtin_print
+    CALL __print_string
     MOV  R0, 260
     PUSH R0
     MOV  R0, 110

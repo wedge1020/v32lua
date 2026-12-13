@@ -36,6 +36,8 @@ v32lua \- compile un sous-ensemble de Lua en assembleur Vircon32 et en XML de ca
 .IR port ]
 .RB [ \-\-mouse
 .IR port ]
+.RB [ \-\-no\-runtime\-trim ]
+.RB [ \-\-runtime\-trim\-stats ]
 .RB [ \-\-bezel
 .IR art.png " | "
 .BR \-\-no\-bezel ]
@@ -396,6 +398,20 @@ lieu de dessiner les panneaux lat\('eraux. Prend le pas sur une indication
 .RB ( off
 ou
 .BR on ).
+.TP
+.B \-\-no\-runtime\-trim
+Garde toute la biblioth\(`eque du runtime dans la sortie. Par d\('efaut, le
+compilateur ne garde que les routines et donn\('ees du runtime que le code du
+programme peut atteindre, directement ou par d'autres routines du runtime, et
+\('ecarte le reste, comme un \('editeur de liens \('ecarte les objets
+inutilis\('es ; les routines gard\('ees sont inchang\('ees. Un commentaire
+au-dessus du runtime dans le
+.I .asm
+indique la part gard\('ee.
+.TP
+.B \-\-runtime\-trim\-stats
+Affiche sur la sortie d'erreur combien de routines et de lignes du runtime
+ont \('et\('e gard\('ees.
 .TP
 .B \-\-version
 Affiche la version, l'auteur et l'URL du projet, puis quitte imm\('ediatement

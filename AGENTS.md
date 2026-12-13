@@ -234,8 +234,27 @@ Both layers' known gaps are listed in the README roadmap and `doc/PICO8.md`,
   `src/tic80_*.c` the compatibility layers. `inc/` holds the headers;
   `src/Makefile` globs `node/` and `intrinsics/` but lists core files by hand.
 - **The runtime is assembly**, `src/runtime/*.s`, pulled into the binary by
-  `src/runtime_embed.S` (`.incbin`) and appended to output only when used
-  (`runtime_req`). Edit the `.s`, rebuild. The `*.s.txt` copies from
+  `src/runtime_embed.S` (`.incbin`) and appended to output by file
+  (`runtime_req`). Edit the `.s`, rebuild.
+- **Runtime trimming** (`src/rtrim.c`, `inc/rtrim.h`, called from
+  `generate_program()`): the program is written to a temporary file, then
+  the runtime region is cut into units (a label plus the comment lines just
+  above it, so `;@fn` hints travel with their routine) and only units
+  reachable from the program are written: roots are every identifier
+  outside the runtime and every `%define` / `;@src` line; a unit also keeps
+  the unit after it when it does not end in `JMP`/`RET`/`HLT` (code falls
+  through) or when it ends in data and the next unit starts with data (one
+  table split by labels). Rules for runtime code: reach routines and data by
+  name (a label named in an instruction or a data word); code that falls into
+  the next label is fine; never compute an address past a label from another
+  label (an offset from `__tbl` that lands in `__tbl2` keeps only `__tbl`); never put a
+  `%`-directive other than `%define` in a runtime file (any `%include`, or
+  another directive inside the runtime, makes the trim keep the whole runtime,
+  safe but large). Duplicate labels also turn it off. `--no-runtime-trim`
+  keeps everything, `--runtime-trim-stats` prints the counts. Panic paths
+  that print a fixed boxed string call `__print_string` (`print.s`), not
+  `__builtin_print`, so a program that never prints does not carry
+  `tostring` and float formatting just for the out-of-memory message. The `*.s.txt` copies from
   `make context` / `make put` are paste-into-chat snapshots: never edit them.
 - **Heap modes** (`--gc none|arena|marksweep`, `--gc-check`, `--gc-stress`): `src/gc.c` + `inc/gc.h`
   (mode state, emitted defines/init, store-check emitter),

@@ -1,3 +1,4 @@
+#include "rtrim.h"
 #include "v32lua.h"
 
 // Allocate storage for the global variables exactly once
@@ -1348,8 +1349,12 @@ void generate_program (ASTNode *head)
     generate_global_setup (head);
     src_marker_end ();
 
-    // Restore output back to the final compilation output file
-    set_output_stream (final_out_stream);
+    // Restore output back to the final compilation output file. With runtime
+    // trimming (rtrim.c) the rest goes to a buffer first: the runtime region
+    // is cut down to what the code above and the data below reach, then the
+    // whole is copied to the output.
+    FILE *trim_stream = g_runtime_trim ? tmpfile () : NULL;
+    set_output_stream (trim_stream != NULL ? trim_stream : final_out_stream);
 
     fprintf (out(), ";; --- Global Variable RAM Map ---\n");
     final_line_offset           = final_line_offset + 2;
@@ -1366,7 +1371,9 @@ void generate_program (ASTNode *head)
     fclose (temp_asm_stream);
 
     src_marker_end ();
+    long rt_start = ftell (out());
     emit_runtime_library ();
+    long rt_end   = ftell (out());
     emit_globals_to_nil ();
     // Everything callable is above this label (user functions, runtime
     // routines and the runtime's own function values): the boot-time
@@ -1374,6 +1381,29 @@ void generate_program (ASTNode *head)
     fprintf (out(), "\n__v32lua_code_end:\n");
     emit_string_data_section ();
     fprintf (out(), "\n__v32lua_rom_end:\n");
+
+    if (trim_stream != NULL)
+    {
+        long   len = ftell (trim_stream);
+        char  *buf = (len > 0) ? malloc ((size_t) len) : NULL;
+        rewind (trim_stream);
+        if (buf != NULL && fread (buf, 1, (size_t) len, trim_stream) == (size_t) len) {
+            RuntimeTrimStats st = runtime_trim_write (buf, (size_t) len, (size_t) rt_start,
+                                                      (size_t) rt_end, final_out_stream);
+            if (g_runtime_trim_stats) {
+                if (st.applied)
+                    fprintf (stderr, "v32lua: runtime kept %d of %d routines/labels, %ld of %ld lines\n",
+                             st.units_kept, st.units_total, st.lines_kept, st.lines_total);
+                else
+                    fprintf (stderr, "v32lua: runtime kept whole (%s)\n", st.reason ? st.reason : "?");
+            }
+        } else if (len > 0) {
+            compiler_error (ERR_INTERNAL, -1, "could not read back the assembly buffer");
+        }
+        free (buf);
+        fclose (trim_stream);
+        set_output_stream (final_out_stream);
+    }
 
     // --- GENERATE DEBUG FILE ---
     // FILE.asm.debug, one "asmfile,asmline,srcfile,srcline[,function]" entry

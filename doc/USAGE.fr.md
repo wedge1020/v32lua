@@ -48,6 +48,8 @@ Lancez `v32lua --help` pour voir toutes les options ; les plus courantes :
 | `--xml-preserve-paths` | Conserve dans le XML les chemins de `--#texture`/`--#sound` tels qu'écrits et écrit le XML dans le dossier du projet, à côté de la source ou dans son parent quand la source est dans `src/` et la sortie dans un dossier voisin comme `obj/` ([section 3](#3-le-xml-de-la-cartouche)). |
 | `--keyboard 0-3` | Port de manette d'un clavier v32kbd (`key()`, `keyp()`, `kbd.*`) ; 2 par défaut. Demande un périphérique v32io (voir plus bas). |
 | `--mouse 0-3` | Port de manette d'une souris v32mouse (`mouse()`, `mouse.*`, `stat(32..34)` de PICO-8) ; 3 par défaut. Demande un périphérique v32io (voir plus bas). |
+| `--no-runtime-trim` | Garde toute la bibliothèque du runtime dans le `.asm`. Par défaut, seules les routines et données du runtime que le programme peut atteindre sont gardées ([plus bas](#ce-que-le-runtime-ajoute)). |
+| `--runtime-trim-stats` | Affiche sur stderr la part du runtime gardée. |
 | `--version`, `--help` | Version, utilisation. |
 
 > **Le clavier et la souris demandent un périphérique v32io.** Vircon32
@@ -61,6 +63,23 @@ Lancez `v32lua --help` pour voir toutes les options ; les plus courantes :
 > correctifs v32io). Sinon, il tourne sans aucune entrée clavier ni
 > souris. Voir
 > [API.fr.md](API.fr.md#clavier-et-souris--ce-quil-faut-v32io).
+
+### Ce que le runtime ajoute
+
+Chaque programme reçoit les parties de la bibliothèque du runtime
+(`src/runtime/*.s` : l'allocateur, les tables, les chaînes, `print`,
+`tostring`, les routines de l'API...) qu'il utilise, et rien d'autre. Le
+compilateur émet le runtime puis ne garde que les routines et données que
+le code du programme atteint, directement ou par d'autres routines du
+runtime, comme un éditeur de liens écarte les objets inutilisés. Un
+programme qui ne fait que de l'arithmétique et range des nombres emporte
+environ 300 instructions du runtime au lieu d'environ 7000 ; un programme
+qui utilise tables et chaînes en emporte à peu près la moitié. Les
+routines gardées sont inchangées : le programme exécute les mêmes
+instructions à la même vitesse. Le `.asm` indique dans un commentaire
+au-dessus du runtime la part gardée ; `--runtime-trim-stats` l'affiche et
+`--no-runtime-trim` garde tout (pour comparer, ou pour lire tout le
+runtime dans la sortie).
 
 ## 2. Décrire la cartouche avec les indications `--#`
 

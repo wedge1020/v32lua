@@ -715,7 +715,9 @@ de C:
    Vircon32, aplicando sustituciones de intrínsecos de hardware mientras
    recorre el AST.
 4. **Ensamblado del Cartucho**: Emite el archivo `.asm` final, incrusta
-   las rutinas de soporte en tiempo de ejecución, genera la sección de
+   las rutinas de soporte en tiempo de ejecución (solo las que el programa
+   puede alcanzar; ver `--no-runtime-trim` en
+   [doc/USAGE.es.md](doc/USAGE.es.md#qué-añade-el-runtime)), genera la sección de
    datos de cadenas de solo lectura, y produce la definición de cartucho
    `.xml`.
 

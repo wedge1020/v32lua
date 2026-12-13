@@ -480,7 +480,7 @@ __oom_handler:
     MOV  R0, __const_str_panic_banner
     OR   R0, BOXED_ROMSTRING
     PUSH R0
-    CALL __builtin_print
+    CALL __print_string
 
     MOV  R0, 20
     PUSH R0
@@ -489,7 +489,7 @@ __oom_handler:
     MOV  R0, __const_str_err_oom
     OR   R0, BOXED_ROMSTRING
     PUSH R0
-    CALL __builtin_print
+    CALL __print_string
 
     ;; Heap-words-used diagnostic. Deliberately NOT routed through
     ;; print()/tostring() -- see __panic_print_uint's header comment.
@@ -527,7 +527,7 @@ __panic_with_message:
     MOV  R0, __const_str_panic_banner
     OR   R0, BOXED_ROMSTRING
     PUSH R0
-    CALL __builtin_print
+    CALL __print_string
 
     MOV  R0, 20
     PUSH R0
@@ -535,7 +535,7 @@ __panic_with_message:
     PUSH R0
     MOV  R0, [BP-1]
     PUSH R0
-    CALL __builtin_print
+    CALL __print_string
 
     JMP __panic_halt
 

@@ -681,8 +681,10 @@ lexer ever sees the file, exactly like C's `#include`:
 3. **Code Generation**: Emits Vircon32 assembly instructions, applying
    hardware intrinsic substitutions as it walks the AST.
 4. **Cartridge Assembly**: Emits the final `.asm` file, embeds runtime
-   support routines, generates the read-only string data section, and
-   outputs the `.xml` cartridge definition.
+   support routines (keeping only the ones the program can reach; see
+   `--no-runtime-trim` in [doc/USAGE.md](doc/USAGE.md#what-the-runtime-adds)),
+   generates the read-only string data section, and outputs the `.xml`
+   cartridge definition.
 
 **Compilation Stages (`-v`)**
 

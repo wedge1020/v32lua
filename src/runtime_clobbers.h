@@ -181,6 +181,7 @@ static const struct { const char *label; const char *regs; } runtime_clobbers[] 
     { "__pico8_to_int", "R1" },
     { "__pico8_truthy", "R0" },
     { "__pico8_wr", "none" },
+    { "__print_string", "R1-R7" },
     { "__safe_pow", "R0,R2" },
     { "__str_length", "R0,R4" },
     { "__string_format_copy_string_inner", "R2-R3,R5,R7" },

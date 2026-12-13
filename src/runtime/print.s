@@ -101,6 +101,32 @@ __print_coerce:
     MOV   R3, R0              ; Move result to R3
     JMP   __print_check_tag
 
+;; ---------------------------------------------------------------------------
+;; __print_string: print() for a value that is already a boxed string (ROM or
+;; RAM string), with the stack arguments of __builtin_print. It shares
+;; __builtin_print's tail but skips the coercion, so the panic screens that
+;; only show fixed messages (__panic_with_message, __oom_handler, the arena
+;; escape screen) do not pull tostring()/ftoa() -- and through them the table
+;; and string libraries -- into every program (runtime trimming, rtrim.c).
+;; Incoming Stack: [BP+4] = X, [BP+3] = Y, [BP+2] = boxed string
+;; ---------------------------------------------------------------------------
+__print_string:
+    PUSH BP
+    MOV  BP, SP
+    IN   R5, GPU_SelectedTexture ; the frame __print_dispatch unwinds:
+    PUSH R5                      ; saved texture, then saved region
+    IN   R6, GPU_SelectedRegion
+    PUSH R6
+    OUT  GPU_SelectedTexture, -1 ; BIOS font texture
+    MOV  R1, [BP+4]              ; X
+    MOV  R2, [BP+3]              ; Y
+    MOV  R3, [BP+2]              ; the boxed string
+    MOV  R4, R3
+    AND  R4, BOXED_DATA
+    IEQ  R4, BOXED_ROMSTRING
+    JT   R4, __print_unbox_rom
+    JMP  __print_unbox_ram
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;
 ;; __bios_print_text: Displays ASCII string content to the GPU screen 

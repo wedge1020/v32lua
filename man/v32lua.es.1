@@ -36,6 +36,8 @@ v32lua \- compila un subconjunto de Lua a ensamblador de Vircon32 y XML de cartu
 .IR puerto ]
 .RB [ \-\-mouse
 .IR puerto ]
+.RB [ \-\-no\-runtime\-trim ]
+.RB [ \-\-runtime\-trim\-stats ]
 .RB [ \-\-bezel
 .IR arte.png " | "
 .BR \-\-no\-bezel ]
@@ -394,6 +396,20 @@ dibujar los paneles laterales. Prevalece sobre una indicaci\('on
 .RB ( off
 u
 .BR on ).
+.TP
+.B \-\-no\-runtime\-trim
+Conserva toda la biblioteca del runtime en la salida. Por defecto el
+compilador conserva solo las rutinas y datos del runtime que el c\('odigo del
+programa puede alcanzar, directamente o a trav\('es de otras rutinas del
+runtime, y descarta el resto, igual que un enlazador descarta los objetos que
+no se usan; las rutinas conservadas no cambian. Un comentario encima del
+runtime en el
+.I .asm
+indica cu\('anto se conserv\('o.
+.TP
+.B \-\-runtime\-trim\-stats
+Muestra en la salida de error cu\('antas rutinas y l\('ineas del runtime se
+conservaron.
 .TP
 .B \-\-version
 Muestra la versi\('on, el autor y la URL del proyecto, y sale de inmediato sin

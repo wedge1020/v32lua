@@ -726,7 +726,9 @@ le `#include` du C :
    appliquant les substitutions d'intrinsèques matériels au fil du
    parcours de l'AST.
 4. **Assemblage de la Cartouche** : Émet le fichier `.asm` final, intègre
-   les routines de support à l'exécution, génère la section de données de
+   les routines de support à l'exécution (seulement celles que le programme
+   peut atteindre ; voir `--no-runtime-trim` dans
+   [doc/USAGE.fr.md](doc/USAGE.fr.md#ce-que-le-runtime-ajoute)), génère la section de données de
    chaînes en lecture seule, et produit la définition `.xml` de la
    cartouche.
 

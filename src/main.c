@@ -25,6 +25,7 @@
 #include "intrinsics.h"
 #include <errno.h>
 #include "pathutil.h"
+#include "rtrim.h"
 
 extern ASTNode *root_node; // Ensure your bison grammar exports the root AST node
 
@@ -158,6 +159,11 @@ static void  print_usage (const char *prog_name)
     fprintf (stdout, "                     instead of directly (a debugging switch)\n");
     fprintf (stdout, "  --no-inline        Never expand a call of a tiny `return <expr>` function in\n");
     fprintf (stdout, "                     place\n");
+    fprintf (stdout, "  --no-runtime-trim  Keep the whole runtime library in the output. By default\n");
+    fprintf (stdout, "                     only the runtime routines and data the program can reach\n");
+    fprintf (stdout, "                     are kept (smaller binaries, same code)\n");
+    fprintf (stdout, "  --runtime-trim-stats\n");
+    fprintf (stdout, "                     Print how much of the runtime was kept, on stderr\n");
     fprintf (stdout, "  --no-hints         Leave the ';@' compiler hints for v32opt out of the\n");
     fprintf (stdout, "                     assembly\n");
     fprintf (stdout, "\nInput files: .lua, .p8 (PICO-8 cart), .tic (TIC-80 cart, Lua only)\n");
@@ -455,6 +461,11 @@ int  main (int  argc, char** argv)
             g_gc_check         = true;
             g_cli_gc_check_set = true;
             RECORD_OPT ("--gc-check", NULL, 0);
+        } else if (strcmp(argv[i], "--no-runtime-trim") == 0) {
+            g_runtime_trim     = false;
+            RECORD_OPT ("--no-runtime-trim", NULL, 0);
+        } else if (strcmp(argv[i], "--runtime-trim-stats") == 0) {
+            g_runtime_trim_stats = true;
         } else if (strcmp(argv[i], "--gc-stress") == 0) {
             g_gc_stress        = true;
             RECORD_OPT ("--gc-stress", NULL, 0);

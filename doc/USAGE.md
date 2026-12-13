@@ -47,6 +47,8 @@ Run `v32lua --help` for every option; the common ones:
 | `--xml-preserve-paths` | Keep the `--#texture`/`--#sound` paths in the XML as written and write the XML in the project folder, beside the source or in its parent when the source is in `src/` and the output in a sibling like `obj/` ([section 3](#3-the-cartridge-xml)). |
 | `--keyboard 0-3` | Gamepad port of a v32kbd keyboard (`key()`, `keyp()`, `kbd.*`); default 2. Needs a v32io device (below). |
 | `--mouse 0-3` | Gamepad port of a v32mouse mouse (`mouse()`, `mouse.*`, PICO-8 `stat(32..34)`); default 3. Needs a v32io device (below). |
+| `--no-runtime-trim` | Keep the whole runtime library in the `.asm`. By default only the runtime routines and data the program can reach are kept ([below](#what-the-runtime-adds)). |
+| `--runtime-trim-stats` | Print on stderr how much of the runtime was kept. |
 | `--version`, `--help` | Version, usage. |
 
 > **Keyboard and mouse need a v32io device.** Vircon32 has only gamepads.
@@ -58,6 +60,21 @@ Run `v32lua --help` for every option; the common ones:
 > of wedge1020/ComputerSoftware, or the stock emulator with the v32io
 > patches). Otherwise it runs with no keyboard or mouse input at all. See
 > [API.md](API.md#keyboard-and-mouse-what-you-need-v32io).
+
+### What the runtime adds
+
+Every program gets the parts of the runtime library (`src/runtime/*.s`:
+the allocator, tables, strings, `print`, `tostring`, the API routines...)
+it uses, and nothing else. The compiler emits the runtime and then keeps
+only the routines and data that the program's code reaches, directly or
+through other runtime routines, the way a linker drops unused objects. A
+program that only does arithmetic and stores numbers carries about 300
+runtime instructions instead of about 7000; one that uses tables and
+strings carries about half the runtime. The kept routines are unchanged,
+so the program runs the same instructions at the same speed. The `.asm`
+says how much was kept in a comment above the runtime;
+`--runtime-trim-stats` prints it, and `--no-runtime-trim` keeps everything
+(for comparing, or to read the whole runtime in the output).
 
 ## 2. Describe the cartridge with `--#` hints
 
