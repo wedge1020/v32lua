@@ -46,11 +46,13 @@ PICO-8's extras in that mode); `__asm__("...{var}...")` / `__rawasm__`.
 - **No** `require`/`dofile` (use `--#include`), `pcall`/`error`/`assert`,
   `select`, callable `next`, `string.match`/`gmatch`, `("%d"):format()`,
   arithmetic/comparison/concat metamethods (`__add`, `__eq`, `__lt`,
-  `__concat`...), coroutines, or garbage collection (bump
+  `__concat`...), coroutines, or garbage collection by default (bump
   allocator that only reuses the blocks tables outgrow: build tables once, not
-  per frame; `s = s .. c` in a loop is quadratic). The opt-in exception is `--gc arena` (`--#gc arena`):
+  per frame; `s = s .. c` in a loop is quadratic). The opt-in exceptions are `--gc arena` (`--#gc arena`):
   `arena.mark()` / `arena.release(m)` / `arena.used()` free everything
-  allocated since a mark in one step (`doc/USAGE.md`, section 7).
+  allocated since a mark in one step; and `--gc marksweep` (`--#gc marksweep`):
+  a conservative mark-and-sweep collector, plus `collectgarbage()`
+  (`doc/USAGE.md`, section 7).
 - Arithmetic on non-numbers (`nil + 1`, `"abc" + 1`) raises nothing; the
   result is meaningless. A numeric `for` whose start, limit or step is not a
   number (a numeric string is converted) panics when the loop is entered
@@ -68,7 +70,8 @@ files; none of this is a compiler bug, it is what the runtime model implies):**
   whole session. Pre-allocate fixed pools of tables with an `alive` flag,
   reuse one scratch list, cache a formatted string and rebuild it only when
   its number changes. Keep an `n_alive` counter so idle pools skip their loop.
-  (Default mode only. With `--gc arena`, wrap the per-frame work in
+  (Default mode only. With `--gc marksweep` the collector frees such garbage,
+  at the cost of a collection every so many frames. With `--gc arena`, wrap the per-frame work in
   `arena.mark()` / `arena.release(m)` instead. The rule: after the release,
   nothing that outlives the arena -- a global, a table made before the mark,
   an upvalue or outer local declared before it -- may still hold a value made
@@ -234,16 +237,30 @@ Both layers' known gaps are listed in the README roadmap and `doc/PICO8.md`,
   `src/runtime_embed.S` (`.incbin`) and appended to output only when used
   (`runtime_req`). Edit the `.s`, rebuild. The `*.s.txt` copies from
   `make context` / `make put` are paste-into-chat snapshots: never edit them.
-- **Heap modes** (`--gc none|arena`, `--gc-check`): `src/gc.c` + `inc/gc.h`
+- **Heap modes** (`--gc none|arena|marksweep`, `--gc-check`, `--gc-stress`): `src/gc.c` + `inc/gc.h`
   (mode state, emitted defines/init, store-check emitter),
   `src/runtime/arena.s` (emitted only in arena mode), `src/intrinsics/arena.c`
-  (the `arena.*` intrinsics), tests in `testing/gc/`. `gc_emit_safepoint()` is
-  called at every frame end (beside the v32io frame-end hooks) and emits
-  nothing yet; it is the hook a future collecting mode would use.
+  (the `arena.*` intrinsics), `src/runtime/marksweep.s` (emitted only in
+  marksweep mode), `src/intrinsics/collectgarbage.c`, tests in `testing/gc/`.
+  `gc_emit_safepoint()` is called at every frame end (beside the v32io
+  frame-end hooks); in marksweep mode it emits `CALL __gc_safepoint`.
+- **Mark and sweep** (`--gc marksweep`): every block has a 2-word header
+  below the address `__malloc` returns (`[P-2]` = P XOR `GC_MAGIC`, `[P-1]` =
+  size | `GC_SIG` | `GC_FREE` | `GC_MARK`), so the heap from `HEAP_START` to
+  `HEAP_POINTER` is an unbroken row of blocks; `HEAP_START` is at least 256.
+  The mark is conservative (fixed RAM words below `HEAP_START`, the stack from
+  SP up, every word of a marked block; a stack word or RAM string pointing
+  inside a block finds it by looking down for the nearest header), so the
+  runtime needs no pointer maps -- but it must keep the row intact: never
+  bump or lower `HEAP_POINTER` by hand, give a block back only with `__mfree`
+  (the size argument is ignored, the header has it) or `__gc_trim` (a tail).
+  Every register is pushed by `__gc_collect`, so a routine may hold a block
+  only in a register across `__malloc`. `--gc-stress` collects before every
+  allocation: run a new runtime routine's tests with it.
 - **Conditional runtime blocks:** runtime `.s` files can bracket lines with
   `;#if NAME` / `;#if !NAME` / `;#else` / `;#endif` (nestable);
   `emit_embedded_asm()` (`emit.c`) keeps only the selected lines. Names:
-  `GC_ARENA`, `GC_NONE`, `GC_CHECK` (`gc_asm_flag` in `gc.c`). The markers are
+  `GC_ARENA`, `GC_NONE`, `GC_CHECK`, `GC_MARKSWEEP`, `GC_STRESS` (`gc_asm_flag` in `gc.c`). The markers are
   plain comments to the assembler and to `tools/check_clobbers.py`, which
   therefore computes clobbers over all branches (a superset of any one mode,
   the safe direction for `;@fn ... clobbers=`). Regenerate
@@ -259,13 +276,14 @@ Both layers' known gaps are listed in the README roadmap and `doc/PICO8.md`,
   grow routines, the trimmed tail in `__ftoa_terminate`) may free the old one,
   but only after its last read. `__malloc` keeps its R0-R3, R6 clobber
   contract. In arena mode nothing is reused while an arena is open and blocks
-  freed inside one are not kept. This is not a collector: dead tables, strings
-  and closures are never freed. Test: `testing/gc/04_block_reuse.lua`.
+  freed inside one are not kept. Outside marksweep mode this is not a
+  collector: dead tables, strings and closures are never freed. Test:
+  `testing/gc/04_block_reuse.lua`.
 - **Runtime label names:** runtime labels must not end in `_return` or `_skip`,
   or look like `_mvpad_N` / `_mvarg_N`: those are the suffixes the compiler
   generates for user functions (`__NAME_return`), and a clash fails assembly
   (`__ftoa_return` once collided with `lib/string.lua`'s `ftoa`).
-- **Heap layout is read by v32sim:** `v32sim --heap` / `v32orun --heap` (v32sim 20261124-dev) decode `HEAP_POINTER`, `HEAP_START`, the arena words (`ARENA_FLOOR`, `ARENA_PIN_TOP`, `ARENA_DEPTH`, `ARENA_STACK`) and the free lists: `FREE_MASK` bit k set while bin k is not empty, 22 bins at `FREE_BINS`, a free block's header `[next, size]`. Changing any of that (the names, the bin count or rule, the header) breaks its report: tell v32sim in the same change.
+- **Heap layout is read by v32sim:** `v32sim --heap` / `v32orun --heap` (v32sim 20261124-dev) decode `HEAP_POINTER`, `HEAP_START`, the arena words (`ARENA_FLOOR`, `ARENA_PIN_TOP`, `ARENA_DEPTH`, `ARENA_STACK`) and the free lists: `FREE_MASK` bit k set while bin k is not empty, 22 bins at `FREE_BINS`, a free block's header `[next, size]` (in marksweep mode the same two words sit after the block's 2-word GC header, so the report still reads; its `used` then includes the headers). Changing any of that (the names, the bin count or rule, the header) breaks its report: tell v32sim in the same change.
 - **Runtime routines and v32opt:** `tools/check_clobbers.py` finds the routines the compiler calls from `CALL __name` strings, literal names passed to `emit_runtime_call_intrinsic()`, and `{ "name", nargs, "__routine" }` tables -- a routine reached any other way gets no `clobbers=` hint (safe, just slower). Avoid reading a register-passed input after a `PUSH Rn ... POP Rn` save around a call: v32opt 20261124-dev took such a register for "not an input" and deleted the caller's setup (`__arena_check_core` hit this). `__malloc` / `__malloc_owned` carry a `nonzero` attribute on their `;@fn` line (doc/HINTS.md).
 - **Allocation in the runtime:** `__malloc` never returns 0 (it goes to the
   out-of-memory panic screen itself), so callers need no check; never bump the

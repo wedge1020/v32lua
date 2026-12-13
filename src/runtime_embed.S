@@ -280,6 +280,24 @@
     runtime_arena_end:
 #endif
 
+/* --- Mark-and-sweep collector (--gc marksweep only) --- */
+#ifdef __APPLE__
+    .global _runtime_marksweep_start
+    _runtime_marksweep_start:
+#else
+    .global runtime_marksweep_start
+    runtime_marksweep_start:
+#endif
+    .incbin "runtime/marksweep.s"
+    .byte 0
+#ifdef __APPLE__
+    .global _runtime_marksweep_end
+    _runtime_marksweep_end:
+#else
+    .global runtime_marksweep_end
+    runtime_marksweep_end:
+#endif
+
 /* --- Constants (footer) --- */
 #ifdef __APPLE__
     .global _runtime_constant_start

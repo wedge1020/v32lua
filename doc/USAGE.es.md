@@ -339,9 +339,10 @@ cuesta unas 75 palabras del montón en lugar de unas 128. El coste es de 23
 palabras de RAM y 2 instrucciones por reserva mientras no se haya liberado
 nada. Las tablas, cadenas y closures muertas siguen sin liberarse, y `stat(0)`
 en modo PICO-8 sigue informando del tope del montón, de modo que las palabras
-reutilizables cuentan como usadas. La alternativa opcional es **`--gc arena`**: marcas un
+reutilizables cuentan como usadas. Las alternativas opcionales son **`--gc arena`** (marcas un
 punto, reservas libremente y liberas de una vez todo lo reservado desde la
-marca.
+marca) y **`--gc marksweep`** (un recolector de basura libera lo que el
+programa ya no puede alcanzar; ver [más abajo](#marcado-y-barrido---gc-marksweep)).
 
 ```lua
 local m = arena.mark()   -- abre una arena: devuelve el tope actual del montón
@@ -431,10 +432,77 @@ closures) siempre pasan. Añade una llamada a cada uno de esos
 almacenamientos (alrededor de un 9 % más de ciclos en un cartucho de PICO-8
 con muchas tablas), por lo que está pensado para compilaciones de desarrollo.
 
-`--gc marksweep` es un nombre reservado y se rechaza («not implemented
-yet»). La línea de órdenes tiene prioridad sobre la pista, y un modo
+### Marcado y barrido (`--gc marksweep`)
+
+**`--gc marksweep`** (o `--#gc marksweep`) añade un recolector de basura: las
+cadenas, tablas y closures a las que ya nada se refiere se liberan, sin
+cambiar el programa. Está desactivado por defecto.
+
+```lua
+--#gc marksweep
+
+function _update()
+  local msg = "score: " .. score    -- una cadena nueva cada fotograma: se libera después
+  ...
+end
+```
+
+Una recolección se ejecuta al final de un fotograma (el bucle del juego,
+`_update`/`_draw`, `TIC()`, `system.wait()`) cuando el programa ha reservado,
+desde la anterior, tantas palabras como seguían en uso tras ella (como mínimo
+65536 palabras, 256 KB), y también cuando una reserva se quedaría sin memoria:
+así también se recolecta un `main()` que nunca espera. Solo si el montón sigue
+lleno tras esa recolección aparece la pantalla roja de memoria agotada.
+
+```lua
+collectgarbage()              -- o "collect": una recolección completa ahora; 0
+collectgarbage("count")       -- montón en uso, en KB (un float, como en Lua)
+collectgarbage("step")        -- una recolección completa ahora; true
+collectgarbage("stop")        -- sin recolecciones de fin de fotograma hasta "restart"
+collectgarbage("restart")
+collectgarbage("isrunning")   -- false tras "stop"
+```
+
+`collectgarbage()` necesita `--gc marksweep`; en otros modos es un error de
+compilación (salvo que el programa defina su propio `collectgarbage`). La
+opción debe ser un literal de cadena; opciones de Lua como `"incremental"`,
+`"generational"` o `"setpause"` no existen. `"stop"` solo detiene las
+recolecciones de fin de fotograma: una reserva que fallaría sigue recolectando
+antes.
+
+**Cómo funciona.** Cada bloque del montón lleva una cabecera de 2 palabras
+(una palabra de control y su tamaño con unos bits de estado), así que el
+montón es una fila de bloques que el recolector puede recorrer. *Marcado*:
+desde las raíces -- cada palabra fija de RAM bajo el montón (globales, locales
+del nivel del fragmento, los punteros propios del runtime) y toda la pila
+(locales, temporales y los registros, que el recolector apila primero) --,
+cada palabra que parece una referencia a un bloque (una tabla, una cadena en
+RAM, el registro de un closure o la dirección cruda de un bloque) marca ese
+bloque, y las palabras de cada bloque marcado se examinan igual. El
+recolector es *conservador*: no sabe qué palabras son referencias, así que un
+número que casualmente tiene el patrón de bits de la dirección de un bloque lo
+mantiene vivo. Eso solo puede retener algo de basura; nunca libera nada en
+uso. *Barrido*: una pasada por el montón convierte cada tramo de bloques sin
+marcar en un único bloque libre (los vecinos se unen) en las mismas listas
+libres que usa `__mfree`, y un tramo que acaba en la cima del montón la baja.
+
+**Costes.** 2 palabras por bloque reservado (los bloques tienen al menos 2
+palabras), un montón que empieza en la palabra 256 o más arriba, y unas
+instrucciones más por reserva. Una recolección tarda en proporción a los
+datos vivos más una pasada por el montón; en el fotograma en que se ejecuta,
+se suma a su trabajo. Las tablas, closures y cadenas nunca se mueven, así que
+las referencias siguen siendo válidas.
+
+**Las arenas y el recolector son alternativas**: `--gc` toma un solo modo, y
+`arena.*` es un error de compilación con `--gc marksweep`. `--gc-check` es de
+las arenas y se ignora con un aviso. Para probar el propio recolector,
+**`--gc-stress`** (con `--gc marksweep`) recolecta antes de cada reserva: muy
+lento, pero una referencia que el recolector no ve se nota enseguida.
+
+La línea de órdenes tiene prioridad sobre la pista, y un modo
 desconocido es un error. El modo por defecto puede cambiarse al compilar
-(`-DV32LUA_DEFAULT_GC=1`, y `V32LUA_DEFAULT_GC_CHECK`, en `inc/config.h`).
+(`-DV32LUA_DEFAULT_GC=1` para arenas, `2` para marcado y barrido, y
+`V32LUA_DEFAULT_GC_CHECK`, en `inc/config.h`).
 
 **Medir el montón.** v32sim 20261124-dev y posteriores pueden vigilar el
 montón mientras corre un cartucho: `v32sim --heap=PROG.asm PROG.v32`, o sin
@@ -451,7 +519,9 @@ HEAP END ptr=0x... used=N peak=N free=N blocks=N frame=F ...
 bloques que esperan en las listas libres; `free`/`blocks` suman esas listas
 (bloques que las tablas dejaron al crecer, a la espera de reutilizarse), de
 modo que `used - free` es la memoria realmente en uso. `floor`, `pin`,
-`depth` y `stack` aparecen con `--gc arena`. `free=? blocks=?` significa que
+`depth` y `stack` aparecen con `--gc arena`. Con `--gc marksweep`, `used`
+cuenta también las cabeceras de 2 palabras de los bloques, y `free` es lo
+que la última recolección (o `__mfree`) dejó en las listas libres. `free=? blocks=?` significa que
 una lista parecía corrupta: avísenos. La numeración de fotogramas difiere:
 v32sim cuenta desde el encendido (con los fotogramas de la BIOS) y v32orun
 sin pantalla desde 0.

@@ -1,4 +1,4 @@
-.TH V32LUA 1 "December 2026" "v32lua 20261207-release" "User Commands"
+.TH V32LUA 1 "December 2026" "v32lua 20261213-dev" "User Commands"
 .SH NAME
 v32lua \- compile a subset of Lua to Vircon32 assembly and cartridge XML
 .SH SYNOPSIS
@@ -280,8 +280,10 @@ hint.
 Heap management. \fImode\fR is
 .B none
 (the default: a bump allocator with no collector; it only reuses the blocks a
-growing table outgrows and the unused tail of number text, in every mode) or
-.BR arena .
+growing table outgrows and the unused tail of number text, in every mode),
+.B arena
+or
+.BR marksweep .
 With
 .B arena
 the program gets
@@ -292,8 +294,13 @@ and
 (in every API mode): everything allocated after a mark is freed at once by
 releasing it. A value made inside an arena must not be kept in a global, an
 older table or an upvalue past the release.
+With
 .B marksweep
-is reserved and rejected. Same as a
+a conservative mark-and-sweep garbage collector frees the strings, tables and
+closures nothing refers to any more: at the end of a frame once enough was
+allocated, when an allocation would run out of memory, and on
+.B collectgarbage()
+(which needs this mode). Same as a
 .B \-\-#gc
 hint; the command line wins.
 .TP
@@ -306,6 +313,12 @@ an older table or an upvalue, where it would dangle after the release
 Ignored with a warning in other modes. Same as a
 .B \-\-#gc\-check
 hint.
+.TP
+.B \-\-gc\-stress
+With
+.BR "\-\-gc marksweep" ,
+collect before every allocation: very slow, for testing the collector.
+Ignored with a warning in other modes.
 .TP
 .B \-\-allow\-float\-as\-clearcolor
 A Lua number given to
@@ -653,7 +666,9 @@ and
 .B next()
 as a callable function;
 the arithmetic, comparison and concatenation metatable events;
-garbage collection (the heap only grows);
+garbage collection by default (the heap only grows, unless
+.B \-\-gc marksweep
+is given);
 and a diagnostic for reading, from inside a function, a
 .B local
 declared in a block lexically outside any function at chunk level

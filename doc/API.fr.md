@@ -37,6 +37,7 @@ modifié — la console n'a ni l'un ni l'autre ; voir
 - [Clavier : key() / keyp() / kbd.\*](#clavier--key--keyp--kbd)
 - [Souris : mouse() / mouse.\*](#souris--mouse--mouse)
 - [Arènes du tas : arena.\*](#arènes-du-tas--arena)
+- [Ramasse-miettes : collectgarbage()](#ramasse-miettes--collectgarbage)
 - [Tilemap : tilemap.\*](#tilemap--tilemap)
 - [Carte mémoire : memcard.\*](#carte-mémoire--memcard)
 - [Autres ports d'E/S bruts](#autres-ports-des-bruts)
@@ -131,6 +132,7 @@ nom (`spr`, `rgba`, `color`, …) remplace l'intrinsèque.
 | `system.date()` / `system.time()` | chaîne, 3 nombres | `"YYYY-MM-DD", a, m, j` / `"HH:MM:SS", h, m, s`. |
 | `system.frames()` / `system.cycles()` | nombre | Images depuis la mise sous tension / cycles CPU de l'image en cours (aussi sans `()`). |
 | `arena.mark()` / `arena.release(m)` / `arena.used()` | nombre / nil / nombre | Libère d'un coup tout ce qui a été alloué depuis une marque. Demande `--gc arena`. [Détails](#arènes-du-tas--arena) |
+| `collectgarbage([opt])` | nombre / booléen | Lance le ramasse-miettes maintenant, ou lit le tas utilisé (`"count"`, Ko). Demande `--gc marksweep`. [Détails](#ramasse-miettes--collectgarbage) |
 
 *Langage et assembleur en ligne*
 
@@ -1543,6 +1545,30 @@ avant) ne doit encore référencer une valeur créée dedans. Les tables créée
 avant l'arène qui grandissent dedans sont gérées automatiquement. Voir
 [USAGE.fr.md](USAGE.fr.md#7-gestion-du-tas---gc) pour les détails, un exemple
 et `--gc-check`, qui trouve les violations pendant le développement.
+
+---
+
+## Ramasse-miettes : collectgarbage()
+
+```
+collectgarbage()              -> 0        (comme "collect")
+collectgarbage("collect")     -> 0        (une collecte complète maintenant)
+collectgarbage("count")       -> nombre   (tas utilisé, en Ko)
+collectgarbage("step")        -> true     (une collecte complète maintenant)
+collectgarbage("stop")        -> 0        (plus de collecte en fin d'image)
+collectgarbage("restart")     -> 0        (de nouveau des collectes en fin d'image)
+collectgarbage("isrunning")   -> booléen  (false après "stop")
+```
+
+Disponible dans tous les modes d'API, **seulement à la compilation avec
+`--gc marksweep`** (ou une indication `--#gc marksweep`) ; sinon c'est une
+erreur de compilation. Un `collectgarbage` propre au programme garde le nom.
+L'option doit être un littéral de chaîne. Avec `--gc marksweep` le
+ramasse-miettes passe aussi tout seul en fin d'image et quand la mémoire
+manque, si bien que la plupart des programmes ne l'appellent jamais.
+`"count"` est le tas utilisé, en-têtes de blocs compris, après la dernière
+collecte plus ce qui a été alloué depuis. Voir
+[USAGE.fr.md](USAGE.fr.md#marquage-et-balayage---gc-marksweep).
 
 ---
 

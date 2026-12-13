@@ -1,4 +1,4 @@
-.TH V32LUA 1 "décembre 2026" "v32lua 20261207-release" "Commandes utilisateur"
+.TH V32LUA 1 "décembre 2026" "v32lua 20261213-dev" "Commandes utilisateur"
 .SH NOM
 v32lua \- compile un sous-ensemble de Lua en assembleur Vircon32 et en XML de cartouche
 .SH SYNOPSIS
@@ -282,8 +282,10 @@ Gestion du tas. \fImode\fR vaut
 .B none
 (par défaut : un allocateur linéaire sans ramasse-miettes ; il ne réutilise,
 dans tous les modes, que les blocs laissés par une table qui grandit et la fin
-inutilisée du texte d'un nombre) ou
-.BR arena .
+inutilisée du texte d'un nombre),
+.B arena
+ou
+.BR marksweep .
 Avec
 .B arena
 le programme dispose de
@@ -295,8 +297,13 @@ et
 libéré d'un coup en libérant la marque. Une valeur créée dans une arène ne doit
 pas rester dans une globale, une table plus ancienne ou un upvalue après le
 release.
+Avec
 .B marksweep
-est réservé et refusé. Comme l'indication
+un ramasse-miettes conservateur à marquage et balayage libère les chaînes,
+tables et closures que plus rien ne référence : en fin d'image quand assez a
+été alloué, quand une allocation manquerait de mémoire, et sur
+.B collectgarbage()
+(qui demande ce mode). Comme l'indication
 .BR \-\-#gc ;
 la ligne de commande l'emporte.
 .TP
@@ -309,6 +316,12 @@ resterait pendante après le release (environ 9 % de cycles en plus dans du code
 riche en tables : pour les compilations de développement). Ignoré avec un
 avertissement dans les autres modes. Comme l'indication
 .BR \-\-#gc\-check .
+.TP
+.B \-\-gc\-stress
+Avec
+.BR "\-\-gc marksweep" ,
+collecte avant chaque allocation : très lent, pour tester le ramasse-miettes.
+Ignoré avec un avertissement dans les autres modes.
 .TP
 .B \-\-allow\-float\-as\-clearcolor
 Un nombre Lua donné à
@@ -664,7 +677,8 @@ et
 comme fonction appelable ;
 les \('ev\('enements de m\('etatable arithm\('etiques, de comparaison et de
 concat\('enation ;
-le ramasse-miettes (le tas ne fait que cro\(^itre) ;
+le ramasse-miettes par d\('efaut (le tas ne fait que cro\(^itre, sauf avec
+.BR "\-\-gc marksweep" ) ;
 et un diagnostic pour la lecture, depuis une fonction, d'une
 .B local
 d\('eclar\('ee dans un bloc situ\('e lexicalement hors de toute fonction au niveau du

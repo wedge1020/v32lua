@@ -90,12 +90,16 @@ static void  print_usage (const char *prog_name)
     fprintf (stdout, "                     scaled disc (1 draw instead of  1.2 per radius; about 1.5%%\n");
     fprintf (stdout, "                     of the edge pixels differ). Outlines stay exact\n");
     fprintf (stdout, "  --gc <mode>        Heap management: none (default: the bump allocator, which\n");
-    fprintf (stdout, "                     never frees) or arena (arena.mark() / arena.release(m)\n");
-    fprintf (stdout, "                     free everything allocated between them at once). Same as\n");
-    fprintf (stdout, "                     --#gc\n");
+    fprintf (stdout, "                     never frees), arena (arena.mark() / arena.release(m)\n");
+    fprintf (stdout, "                     free everything allocated between them at once) or\n");
+    fprintf (stdout, "                     marksweep (a mark-and-sweep garbage collector: at frame\n");
+    fprintf (stdout, "                     ends, when memory runs out, and on collectgarbage()).\n");
+    fprintf (stdout, "                     Same as --#gc\n");
     fprintf (stdout, "  --gc-check         With --gc arena: panic when a value made in an open arena\n");
     fprintf (stdout, "                     is stored in a global, an older table or an upvalue (it\n");
     fprintf (stdout, "                     would dangle after the release). For development builds\n");
+    fprintf (stdout, "  --gc-stress        With --gc marksweep: collect before every allocation (very\n");
+    fprintf (stdout, "                     slow; for testing the collector)\n");
     fprintf (stdout, "  --allow-float-as-clearcolor\n");
     fprintf (stdout, "                     TIC-80: cls(variable) hands the variable's float bit\n");
     fprintf (stdout, "                     pattern to the GPU as the clear color (the old behaviour;\n");
@@ -440,12 +444,8 @@ int  main (int  argc, char** argv)
             RECORD_OPT ("--xml-preserve-paths", NULL, 0);
         } else if ((val = option_value(argc, argv, &i, "--gc")) != NULL) {
             int mode = gc_parse_mode (val);
-            if (mode == GC_MARKSWEEP_RESERVED) {
-                fprintf(stderr, "Compiler Error: --gc marksweep is not implemented yet (use none or arena)\n");
-                return 1;
-            }
             if (mode < 0) {
-                fprintf(stderr, "Compiler Error: --gc must be none or arena (got '%s')\n", val);
+                fprintf(stderr, "Compiler Error: --gc must be none, arena or marksweep (got '%s')\n", val);
                 return 1;
             }
             g_gc_mode    = mode;
@@ -455,6 +455,9 @@ int  main (int  argc, char** argv)
             g_gc_check         = true;
             g_cli_gc_check_set = true;
             RECORD_OPT ("--gc-check", NULL, 0);
+        } else if (strcmp(argv[i], "--gc-stress") == 0) {
+            g_gc_stress        = true;
+            RECORD_OPT ("--gc-stress", NULL, 0);
         } else if (strcmp(argv[i], "--fast-circles") == 0) {
             shapes_fast = true;
             RECORD_OPT ("--fast-circles", NULL, 0);

@@ -1241,6 +1241,10 @@ int   emit_variable_map (void)
     // written after ALL codegen, so the number here is always the final one.
     {
         int heap_start = (next_ram_address >= 4) ? next_ram_address : 4;
+        // --gc marksweep scans memory conservatively: keep every heap address
+        // above the small integers (characters, flags) a word may hold
+        if (g_gc_mode == GC_MARKSWEEP && heap_start < GC_HEAP_START_MIN)
+            heap_start = GC_HEAP_START_MIN;
         fprintf(out(), "%%define  HEAP_START               0x%.8X\n", heap_start);
         lines_printed    = lines_printed + 1;
     }
@@ -1447,6 +1451,8 @@ void  emit_runtime_library (void)
     emit_embedded_asm (runtime_memory_start);
     if (g_gc_mode == GC_ARENA)
         emit_embedded_asm (runtime_arena_start);   // arena.mark/release (--gc arena)
+    if (g_gc_mode == GC_MARKSWEEP)
+        emit_embedded_asm (runtime_marksweep_start);   // collector (--gc marksweep)
     emit_embedded_asm (runtime_datetime_start);
     emit_embedded_asm (runtime_exec_start);
 

@@ -87,7 +87,8 @@
 // frees (the console has no OS, and a cart that allocates once has nothing
 // to reclaim) -- the generated code is the same as before any GC support.
 // 1 = arena: arena.mark() / arena.release(m) free everything allocated
-// between them in one step. --gc / --#gc pick it for one cart.
+// between them in one step. 2 = marksweep: a mark-and-sweep collector frees
+// what the program can no longer reach. --gc / --#gc pick one for one cart.
 #ifndef V32LUA_DEFAULT_GC
 #define V32LUA_DEFAULT_GC 0
 #endif

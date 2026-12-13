@@ -329,8 +329,10 @@ costs about 75 heap words instead of about 128. The cost is 23 RAM words
 and 2 instructions per allocation until something has been freed. Dead
 tables, strings and closures are still never freed, and `stat(0)` in PICO-8
 mode still reports the heap top, so reusable words count as used. The
-opt-in alternative is **`--gc arena`**: you mark a point, allocate freely,
-and release everything allocated since the mark in one step.
+opt-in alternatives are **`--gc arena`** (you mark a point, allocate
+freely, and release everything allocated since the mark in one step) and
+**`--gc marksweep`** (a garbage collector frees what the program can no
+longer reach; see [below](#mark-and-sweep---gc-marksweep)).
 
 ```lua
 local m = arena.mark()   -- open an arena: returns the current heap top
@@ -413,10 +415,74 @@ numbers, booleans, nil, string literals and plain (non-closure) functions
 always pass. It adds a call to each such store (about 9% more cycles in a
 table-heavy PICO-8 cart), so it is meant for development builds.
 
-`--gc marksweep` is a reserved name and is rejected ("not implemented yet").
+### Mark and sweep (`--gc marksweep`)
+
+**`--gc marksweep`** (or `--#gc marksweep`) adds a garbage collector: strings,
+tables and closures that nothing refers to any more are freed, with no change
+to the program. It is off by default.
+
+```lua
+--#gc marksweep
+
+function _update()
+  local msg = "score: " .. score    -- a new string every frame: freed later
+  ...
+end
+```
+
+A collection runs at the end of a frame (the game loop, `_update`/`_draw`,
+`TIC()`, `system.wait()`) once the program has allocated as many words since
+the last one as were still in use after it (at least 65536 words, 256 KB),
+and also whenever an allocation would otherwise run out of memory -- so a
+`main()` that never waits is collected too. Only when the heap is still full
+after that collection does the red out-of-memory screen appear.
+
+```lua
+collectgarbage()              -- or "collect": a full collection now; 0
+collectgarbage("count")       -- heap in use, in KB (a float, like Lua's)
+collectgarbage("step")        -- a full collection now; true
+collectgarbage("stop")        -- no frame-end collections until "restart"
+collectgarbage("restart")
+collectgarbage("isrunning")   -- false after "stop"
+```
+
+`collectgarbage()` needs `--gc marksweep`; in other modes it is a compile
+error (unless the program defines its own `collectgarbage`). The option must
+be a string literal; Lua's `"incremental"`, `"generational"` and `"setpause"`
+style options are not supported. `"stop"` only stops the frame-end
+collections: an allocation that would fail still collects first.
+
+**How it works.** Every heap block gets a 2-word header (a check word and its
+size with a few flag bits), so the heap is a row of blocks the collector can
+walk. *Mark*: starting from the roots -- every fixed RAM word below the heap
+(globals, chunk-level locals, the runtime's own pointers) and the whole stack
+(locals, temporaries, and the registers, which the collector pushes first) --
+every word that looks like a reference to a block (a table, a RAM string, a
+closure record, or a raw block address) marks that block, and the words of
+every marked block are scanned the same way. The collector is
+*conservative*: it does not know which words are references, so a number
+that happens to have the bit pattern of a block's address keeps that block
+alive. That can only keep some garbage around; it never frees anything in
+use. *Sweep*: one pass over the heap turns every run of unmarked blocks into
+one free block (neighbours merge) on the same free lists `__mfree` uses, and
+a run that ends at the heap top lowers the heap top instead.
+
+**Costs.** 2 words per allocated block (blocks are at least 2 words), a
+heap that starts at word 256 or higher, and a few more instructions per
+allocation. A collection takes time in proportion to the live data plus one
+pass over the heap; in a frame where it runs, it adds to that frame's work.
+Tables, closures and strings never move, so references stay valid.
+
+**Arenas and the collector are alternatives**: `--gc` takes one mode, and
+`arena.*` is a compile error with `--gc marksweep`. `--gc-check` belongs to
+arenas and is ignored with a warning. For testing the collector itself,
+**`--gc-stress`** (with `--gc marksweep`) collects before every allocation:
+very slow, but a reference the collector fails to see shows up at once.
+
 The command line wins over the hint, and an unknown mode is an error. The
-default mode can be changed at build time (`-DV32LUA_DEFAULT_GC=1`, and
-`V32LUA_DEFAULT_GC_CHECK`, in `inc/config.h`).
+default mode can be changed at build time (`-DV32LUA_DEFAULT_GC=1` for
+arenas, `2` for mark and sweep, and `V32LUA_DEFAULT_GC_CHECK`, in
+`inc/config.h`).
 
 **Measuring the heap.** v32sim 20261124-dev and later can watch the heap
 while a cart runs: `v32sim --heap=PROG.asm PROG.v32`, or headless
@@ -431,7 +497,9 @@ HEAP END ptr=0x... used=N peak=N free=N blocks=N frame=F ...
 `used` is the heap top minus `HEAP_START`, so it counts blocks sitting on
 the free lists too; `free`/`blocks` total those lists (blocks tables have
 outgrown, waiting to be reused), so `used - free` is the memory actually in
-use. `floor`, `pin`, `depth` and `stack` appear with `--gc arena`.
+use. `floor`, `pin`, `depth` and `stack` appear with `--gc arena`. With
+`--gc marksweep`, `used` also counts the 2-word block headers, and `free`
+is what the last collection (or `__mfree`) put on the free lists.
 `free=? blocks=?` means a list looked corrupt -- report it. Frame numbers
 differ between the two: v32sim counts from power-on (BIOS frames
 included), headless v32orun from 0.

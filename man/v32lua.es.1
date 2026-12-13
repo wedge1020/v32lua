@@ -1,4 +1,4 @@
-.TH V32LUA 1 "diciembre de 2026" "v32lua 20261207-release" "Comandos de usuario"
+.TH V32LUA 1 "diciembre de 2026" "v32lua 20261213-dev" "Comandos de usuario"
 .SH NOMBRE
 v32lua \- compila un subconjunto de Lua a ensamblador de Vircon32 y XML de cartucho
 .SH SINOPSIS
@@ -281,8 +281,10 @@ Gestión del montón. \fImodo\fR es
 .B none
 (por defecto: un asignador incremental sin recolector; solo reutiliza, en todos
 los modos, los bloques que deja una tabla al crecer y la cola sin usar del
-texto de un número) o
-.BR arena .
+texto de un número),
+.B arena
+o
+.BR marksweep .
 Con
 .B arena
 el programa dispone de
@@ -293,8 +295,13 @@ y
 (en todos los modos de API): todo lo reservado tras una marca se libera de una
 vez al liberar la marca. Un valor creado dentro de una arena no debe quedar en
 una global, una tabla más antigua o un upvalue después del release.
+Con
 .B marksweep
-está reservado y se rechaza. Igual que una indicación
+un recolector de basura conservador de marcado y barrido libera las cadenas,
+tablas y closures a las que ya nada se refiere: al final de un fotograma cuando
+se ha reservado bastante, cuando una reserva se quedaría sin memoria, y con
+.B collectgarbage()
+(que necesita este modo). Igual que una indicación
 .BR \-\-#gc ;
 la línea de órdenes tiene prioridad.
 .TP
@@ -307,6 +314,12 @@ colgando tras el release (alrededor de un 9 % más de ciclos en código con
 muchas tablas, por lo que es para compilaciones de desarrollo). Se ignora con
 un aviso en otros modos. Igual que la indicación
 .BR \-\-#gc\-check .
+.TP
+.B \-\-gc\-stress
+Con
+.BR "\-\-gc marksweep" ,
+recolecta antes de cada reserva: muy lento, para probar el recolector. Se
+ignora con un aviso en otros modos.
 .TP
 .B \-\-allow\-float\-as\-clearcolor
 Un número Lua dado a
@@ -660,7 +673,8 @@ y
 .B next()
 como funci\('on invocable;
 los eventos de metatabla aritm\('eticos, de comparaci\('on y de concatenaci\('on;
-la recolecci\('on de basura (el mont\('on s\('olo crece);
+la recolecci\('on de basura por defecto (el mont\('on s\('olo crece, salvo con
+.BR "\-\-gc marksweep" );
 y un diagn\('ostico para la lectura, desde dentro de una funci\('on, de una
 .B local
 declarada en un bloque l\('exicamente fuera de toda funci\('on a nivel de chunk

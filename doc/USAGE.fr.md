@@ -346,9 +346,11 @@ texte, et ne garde donc qu'environ 5 mots au lieu de 48. Une table qui grandit
 128. Le coût est de 23 mots de RAM et 2 instructions par allocation tant que
 rien n'a été libéré. Les tables, chaînes et closures mortes ne sont toujours
 pas libérées, et `stat(0)` en mode PICO-8 indique toujours le sommet du tas :
-les mots réutilisables y comptent comme utilisés. L'alternative facultative est
-**`--gc arena`** : vous posez une marque, allouez librement, puis libérez en
-une fois tout ce qui a été alloué depuis la marque.
+les mots réutilisables y comptent comme utilisés. Les alternatives facultatives sont
+**`--gc arena`** (vous posez une marque, allouez librement, puis libérez en
+une fois tout ce qui a été alloué depuis la marque) et **`--gc marksweep`**
+(un ramasse-miettes libère ce que le programme ne peut plus atteindre ; voir
+[plus bas](#marquage-et-balayage---gc-marksweep)).
 
 ```lua
 local m = arena.mark()   -- ouvre une arène : renvoie le sommet actuel du tas
@@ -439,10 +441,80 @@ closures) passent toujours. Il ajoute un appel à chacun de ces stockages
 (environ 9 % de cycles en plus dans une cartouche PICO-8 riche en tables) :
 il est donc destiné aux compilations de développement.
 
-`--gc marksweep` est un nom réservé et il est refusé (« not implemented
-yet »). La ligne de commande l'emporte sur l'indication, et un mode inconnu
+### Marquage et balayage (`--gc marksweep`)
+
+**`--gc marksweep`** (ou `--#gc marksweep`) ajoute un ramasse-miettes : les
+chaînes, tables et closures que plus rien ne référence sont libérées, sans
+changer le programme. Il est désactivé par défaut.
+
+```lua
+--#gc marksweep
+
+function _update()
+  local msg = "score: " .. score    -- une nouvelle chaîne à chaque image : libérée plus tard
+  ...
+end
+```
+
+Une collecte a lieu en fin d'image (la boucle de jeu, `_update`/`_draw`,
+`TIC()`, `system.wait()`) dès que le programme a alloué, depuis la
+précédente, autant de mots qu'il en restait en usage après elle (au moins
+65536 mots, 256 Ko), et aussi quand une allocation manquerait de mémoire :
+un `main()` qui n'attend jamais est donc collecté lui aussi. L'écran rouge de
+mémoire épuisée n'apparaît que si le tas est encore plein après cette
+collecte.
+
+```lua
+collectgarbage()              -- ou "collect" : une collecte complète maintenant ; 0
+collectgarbage("count")       -- tas utilisé, en Ko (un float, comme en Lua)
+collectgarbage("step")        -- une collecte complète maintenant ; true
+collectgarbage("stop")        -- plus de collecte en fin d'image jusqu'à "restart"
+collectgarbage("restart")
+collectgarbage("isrunning")   -- false après "stop"
+```
+
+`collectgarbage()` demande `--gc marksweep` ; dans les autres modes c'est une
+erreur de compilation (sauf si le programme définit son propre
+`collectgarbage`). L'option doit être un littéral de chaîne ; les options de
+Lua comme `"incremental"`, `"generational"` ou `"setpause"` n'existent pas.
+`"stop"` n'arrête que les collectes de fin d'image : une allocation qui
+échouerait collecte toujours d'abord.
+
+**Fonctionnement.** Chaque bloc du tas porte un en-tête de 2 mots (un mot de
+contrôle et sa taille avec quelques bits d'état) : le tas est une rangée de
+blocs que le ramasse-miettes peut parcourir. *Marquage* : à partir des
+racines -- chaque mot fixe de RAM sous le tas (globales, locales du niveau du
+fragment, pointeurs propres au runtime) et toute la pile (locales,
+temporaires et les registres, que le ramasse-miettes empile d'abord) --,
+chaque mot qui ressemble à une référence à un bloc (une table, une chaîne en
+RAM, l'enregistrement d'une closure ou l'adresse brute d'un bloc) marque ce
+bloc, et les mots de chaque bloc marqué sont examinés de la même façon. Le
+ramasse-miettes est *conservateur* : il ne sait pas quels mots sont des
+références, donc un nombre qui a par hasard le motif binaire de l'adresse
+d'un bloc garde ce bloc en vie. Cela peut seulement retenir un peu de
+déchets ; rien d'utilisé n'est jamais libéré. *Balayage* : un passage sur le
+tas transforme chaque suite de blocs non marqués en un seul bloc libre (les
+voisins fusionnent) dans les mêmes listes libres que `__mfree`, et une suite
+qui finit au sommet du tas l'abaisse.
+
+**Coûts.** 2 mots par bloc alloué (un bloc fait au moins 2 mots), un tas qui
+commence au mot 256 ou plus haut, et quelques instructions de plus par
+allocation. Une collecte prend un temps proportionnel aux données vivantes
+plus un passage sur le tas ; dans l'image où elle a lieu, elle s'ajoute à son
+travail. Les tables, closures et chaînes ne bougent jamais : les références
+restent valides.
+
+**Les arènes et le ramasse-miettes sont des alternatives** : `--gc` prend un
+seul mode, et `arena.*` est une erreur de compilation avec `--gc marksweep`.
+`--gc-check` appartient aux arènes et il est ignoré avec un avertissement.
+Pour tester le ramasse-miettes lui-même, **`--gc-stress`** (avec
+`--gc marksweep`) collecte avant chaque allocation : très lent, mais une
+référence que le ramasse-miettes ne voit pas se remarque tout de suite.
+
+La ligne de commande l'emporte sur l'indication, et un mode inconnu
 est une erreur. Le mode par défaut peut être changé à la compilation
-(`-DV32LUA_DEFAULT_GC=1`, et `V32LUA_DEFAULT_GC_CHECK`, dans `inc/config.h`).
+(`-DV32LUA_DEFAULT_GC=1` pour les arènes, `2` pour le marquage et balayage, et
+`V32LUA_DEFAULT_GC_CHECK`, dans `inc/config.h`).
 
 **Mesurer le tas.** v32sim 20261124-dev et suivants peuvent surveiller le
 tas pendant qu'une cartouche tourne : `v32sim --heap=PROG.asm PROG.v32`, ou
@@ -460,7 +532,9 @@ blocs en attente dans les listes libres ; `free`/`blocks` totalisent ces
 listes (des blocs que les tables ont laissés en grandissant, en attente de
 réutilisation), si bien que `used - free` est la mémoire réellement
 utilisée. `floor`, `pin`, `depth` et `stack` apparaissent avec
-`--gc arena`. `free=? blocks=?` signifie qu'une liste semblait corrompue :
+`--gc arena`. Avec `--gc marksweep`, `used` compte aussi les en-têtes de 2
+mots des blocs, et `free` est ce que la dernière collecte (ou `__mfree`) a mis
+dans les listes libres. `free=? blocks=?` signifie qu'une liste semblait corrompue :
 signalez-le. La numérotation des images diffère : v32sim compte depuis la
 mise sous tension (images du BIOS comprises), v32orun sans écran depuis 0.
 

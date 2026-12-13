@@ -1116,6 +1116,16 @@ __ftoa_terminate:
     MOV  R10, [FTOA_SCRATCH_PTR_B]
     IEQ  R10, R2
     JT   R10, __ftoa_tail_done
+;#if GC_MARKSWEEP
+    MOV  R10, R9
+    IADD R10, 1
+    ISUB R10, R2                 ; words the text uses
+    PUSH R2
+    PUSH R10
+    CALL __gc_trim               ; marksweep.s: the block's header is kept right
+    IADD SP, 2
+    JMP  __ftoa_tail_done
+;#endif
     MOV  R10, R9
     IADD R10, 1                  ; R10 = first unused word
     MOV  R11, R2

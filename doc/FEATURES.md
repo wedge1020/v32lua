@@ -89,8 +89,12 @@ inside it get their new storage pinned, and the runtime's long-lived
 buffers are always pinned; a value made inside an arena must not be kept in
 anything older (`--gc-check` finds such stores while developing). The
 runtime source has conditional blocks (`;#if GC_ARENA` ... `;#endif`), so
-the arena code is only emitted in arena mode. `--gc marksweep` is a
-reserved name. See [USAGE.md](USAGE.md#7-heap-management---gc).
+the arena code is only emitted in arena mode. `--gc marksweep` adds a
+conservative mark-and-sweep collector: every block gets a 2-word header, the
+roots are the fixed RAM words below the heap and the whole stack (registers
+included), and a collection runs at frame ends once enough was allocated,
+when an allocation would run out of memory, and on `collectgarbage()`
+(`src/runtime/marksweep.s`). See [USAGE.md](USAGE.md#7-heap-management---gc).
 
 Running out of memory always reaches the red out-of-memory screen:
 `__malloc` itself panics when the heap would run into the stack (it used to

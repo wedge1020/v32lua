@@ -602,6 +602,13 @@ int try_emit_call_intrinsic(ASTNode *node, int dest_reg) {
         return emit_arena_intrinsic (node, dest_reg, func_name);
     }
 
+    // collectgarbage([opt]) -- --gc marksweep (gc.c, runtime/marksweep.s),
+    // every API mode. A program's own collectgarbage keeps the name.
+    if (strcmp(func_name, "collectgarbage") == 0 && resolve_symbol ("collectgarbage") == NULL &&
+        resolve_function_symbol ("collectgarbage") == NULL) {
+        return emit_collectgarbage_intrinsic (node, dest_reg);
+    }
+
     // kbd.* -- v32kbd keyboard, every API mode (v32kbd.c)
     if (strncmp(func_name, "kbd.", 4) == 0 && resolve_symbol ("kbd") == NULL) {
         return try_emit_kbd_namespace_intrinsic (node, dest_reg, func_name);

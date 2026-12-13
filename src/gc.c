@@ -1,5 +1,5 @@
 // ============================================================================
-//  gc.c -- heap management mode: --gc none | arena, --gc-check
+//  gc.c -- heap management mode: --gc none | arena | marksweep, --gc-check
 //
 //  v32lua's heap is a bump allocator (__malloc in runtime/memory.s): it never
 //  frees. That stays the default (--gc none): nothing below is emitted and
@@ -20,6 +20,19 @@
 //  release that reference dangles. --gc-check (debug builds) turns every
 //  such store into a red panic screen naming the problem, at the store.
 //
+//  --gc marksweep is a collector (runtime/marksweep.s, with the allocator
+//  in memory.s): nothing is freed by hand, unreachable tables, strings,
+//  closures and upvalue cells are found and reused. Every block gets a
+//  two-word header (a check word and size + flags) so the heap can be
+//  walked and a word can be told to be a block address or not; marking
+//  starts from the fixed RAM words (globals, runtime pointers) and from
+//  the whole stack (with the registers pushed on it), and reads every
+//  word of a reachable block, so the runtime needs no type information.
+//  It runs at a frame end once enough has been allocated since the last
+//  run (gc_emit_safepoint), when __malloc runs out of memory, and when
+//  the program calls collectgarbage(). --gc-stress (testing) collects
+//  before every allocation.
+//
 //  Runtime .s files hold mode-specific code between ';#if NAME' and
 //  ';#endif' lines, which emit_embedded_asm() keeps or drops
 //  (gc_asm_flag() below says which names are on). Assembly sees only the
@@ -27,26 +40,27 @@
 // ============================================================================
 #include "v32lua.h"
 
-int  g_gc_mode         = V32LUA_DEFAULT_GC;         // GC_NONE / GC_ARENA
+int  g_gc_mode         = V32LUA_DEFAULT_GC;         // GC_NONE / GC_ARENA / GC_MARKSWEEP
 bool g_gc_check        = V32LUA_DEFAULT_GC_CHECK;   // --gc-check
 bool g_cli_gc_set      = false;                     // --gc given: --#gc is ignored
 bool g_cli_gc_check_set = false;                    // --gc-check given
+bool g_gc_stress       = false;                     // --gc-stress (marksweep: collect at every __malloc)
 
-// "none" / "arena" -> mode; -1 = unknown. "marksweep" is reserved: the
-// caller reports it as not implemented yet.
+// "none" / "arena" / "marksweep" -> mode; -1 = unknown.
 int gc_parse_mode (const char *name)
 {
     if (name == NULL)                       return -1;
     if (strcmp (name, "none")  == 0)        return GC_NONE;
     if (strcmp (name, "arena") == 0)        return GC_ARENA;
-    if (strcmp (name, "marksweep") == 0)    return GC_MARKSWEEP_RESERVED;
+    if (strcmp (name, "marksweep") == 0)    return GC_MARKSWEEP;
     return -1;
 }
 
 const char *gc_mode_name (int mode)
 {
     switch (mode) {
-        case GC_ARENA: return "arena";
+        case GC_ARENA:     return "arena";
+        case GC_MARKSWEEP: return "marksweep";
         default:       return "none";
     }
 }
@@ -57,13 +71,21 @@ bool gc_asm_flag (const char *name, size_t len)
     if (len == 8 && strncmp (name, "GC_ARENA", 8) == 0)  return g_gc_mode == GC_ARENA;
     if (len == 7 && strncmp (name, "GC_NONE", 7) == 0)   return g_gc_mode == GC_NONE;
     if (len == 8 && strncmp (name, "GC_CHECK", 8) == 0)  return g_gc_mode == GC_ARENA && g_gc_check;
+    if (len == 12 && strncmp (name, "GC_MARKSWEEP", 12) == 0) return g_gc_mode == GC_MARKSWEEP;
+    if (len == 9 && strncmp (name, "GC_STRESS", 9) == 0) return g_gc_mode == GC_MARKSWEEP && g_gc_stress;
     return false;
 }
 
 // After option and hint processing: settle the combination. --gc-check
-// without an arena has nothing to check (warn once, drop it).
+// without an arena has nothing to check (warn once, drop it); --gc-stress
+// without the collector has nothing to stress.
 void gc_settle_options (void)
 {
+    if (g_gc_stress && g_gc_mode != GC_MARKSWEEP) {
+        compiler_warning (ERR_SEMANTIC, -1,
+            "--gc-stress only stresses the collector; ignored without --gc marksweep");
+        g_gc_stress = false;
+    }
     if (g_gc_check && g_gc_mode != GC_ARENA) {
         compiler_warning (ERR_SEMANTIC, -1,
             "--gc-check / --#gc-check only checks arenas; ignored without --gc arena");
@@ -89,6 +111,29 @@ int gc_emit_defines (FILE *f)
     fprintf (f, "%%define  FREE_MASK                0x%.8X\n", next_ram_address);
     fprintf (f, "%%define  FREE_BINS                0x%.8X\n", next_ram_address + 1);
     next_ram_address += 1 + FREE_BIN_COUNT;
+    if (g_gc_mode == GC_MARKSWEEP) {
+        // Collector state (runtime/marksweep.s), then the block-header
+        // constants: a block is [check, size|flags] + its words, and the
+        // payload address P is what __malloc returns. check = P XOR GC_MAGIC;
+        // the second word holds the size (22 bits), the GC_SIG pattern
+        // (bits 22-29), GC_FREE (bit 30) and GC_MARK (bit 31).
+        static const char *words[] = { "GC_DEBT", "GC_THRESHOLD", "GC_LIVE", "GC_COUNT",
+                                       "GC_STOPPED", "GC_RETRY", "GC_OVERFLOW" };
+        int n = (int) (sizeof words / sizeof words[0]);
+        for (int i = 0; i < n; i++)
+            fprintf (f, "%%define  %-24s 0x%.8X\n", words[i], next_ram_address + i);
+        next_ram_address += n;
+        fprintf (f, "%%define  GC_MAGIC                 0x5A5A5A5A\n");
+        fprintf (f, "%%define  GC_SIG                   0x0A000000\n");
+        fprintf (f, "%%define  GC_SIGMASK               0x7FC00000 ; GC_SIG's bits and GC_FREE\n");
+        fprintf (f, "%%define  GC_FREE                  0x40000000\n");
+        fprintf (f, "%%define  GC_MARK                  0x80000000\n");
+        fprintf (f, "%%define  GC_SIZE                  0x003FFFFF\n");
+        fprintf (f, "%%define  GC_BIN_COUNT             %d\n", FREE_BIN_COUNT);
+        fprintf (f, "%%define  GC_MIN_THRESHOLD         %d\n", GC_MIN_THRESHOLD);
+        fprintf (f, "%%define  GC_PAUSE                 %d\n", GC_PAUSE);
+        return 2 + n + 9;
+    }
     if (g_gc_mode != GC_ARENA) return 2;
     fprintf (f, "%%define  ARENA_FLOOR              0x%.8X\n", next_ram_address);
     fprintf (f, "%%define  ARENA_PIN_TOP            0x%.8X\n", next_ram_address + 1);
@@ -112,6 +157,17 @@ void gc_emit_init (void)
     // Free lists empty (only FREE_MASK is read before a bin is used)
     emit_asm ("MOV R0, 0\n");
     emit_asm ("MOV [FREE_MASK], R0 ; no freed blocks yet (memory.s __mfree)\n");
+    if (g_gc_mode == GC_MARKSWEEP) {
+        emit_asm ("MOV [GC_DEBT], R0       ; --gc marksweep: nothing allocated yet\n");
+        emit_asm ("MOV [GC_LIVE], R0\n");
+        emit_asm ("MOV [GC_COUNT], R0\n");
+        emit_asm ("MOV [GC_STOPPED], R0\n");
+        emit_asm ("MOV [GC_RETRY], R0\n");
+        emit_asm ("MOV [GC_OVERFLOW], R0\n");
+        emit_asm ("MOV R0, GC_MIN_THRESHOLD\n");
+        emit_asm ("MOV [GC_THRESHOLD], R0  ; first frame-end collection\n");
+        return;
+    }
     if (g_gc_mode != GC_ARENA) return;
     emit_asm ("MOV R0, 0\n");
     emit_asm ("MOV [ARENA_FLOOR], R0   ; --gc arena: no arena open\n");
@@ -127,12 +183,14 @@ void gc_emit_init (void)
 }
 
 // A point where no allocation is half done and no runtime routine is
-// running: the end of a frame (beside the v32io frame-end hooks). Nothing
-// uses it yet -- arenas are released by the program, not here -- it is
-// the hook a collecting mode would run from.
+// running: the end of a frame (beside the v32io frame-end hooks). Arenas
+// are released by the program, not here; --gc marksweep collects here once
+// GC_THRESHOLD words have been allocated since the last collection
+// (__gc_safepoint preserves every register).
 void gc_emit_safepoint (void)
 {
-    // (no mode collects at a safepoint yet)
+    if (g_gc_mode != GC_MARKSWEEP) return;
+    emit_asm ("CALL __gc_safepoint ; --gc marksweep: collect if enough was allocated\n");
 }
 
 // --gc-check: the escape check before a store of a Lua value. container_reg

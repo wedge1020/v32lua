@@ -37,6 +37,7 @@ itself has neither; see
 - [Keyboard: key() / keyp() / kbd.\*](#keyboard-key--keyp--kbd)
 - [Mouse: mouse() / mouse.\*](#mouse-mouse--mouse)
 - [Heap arenas: arena.\*](#heap-arenas-arena)
+- [Garbage collection: collectgarbage()](#garbage-collection-collectgarbage)
 - [Tilemap: tilemap.\*](#tilemap-tilemap)
 - [Memory card: memcard.\*](#memory-card-memcard)
 - [Other raw IO ports](#other-raw-io-ports)
@@ -129,6 +130,7 @@ function behind it. A function of your own with the same name (`spr`,
 | `system.date()` / `system.time()` | string, 3 numbers | `"YYYY-MM-DD", y, m, d` / `"HH:MM:SS", h, m, s`. |
 | `system.frames()` / `system.cycles()` | number | Frames since power-on / CPU cycles in the current frame (also without `()`). |
 | `arena.mark()` / `arena.release(m)` / `arena.used()` | number / nil / number | Free everything allocated since a mark, in one step. Needs `--gc arena`. [Details](#heap-arenas-arena) |
+| `collectgarbage([opt])` | number / boolean | Run the collector now, or read the heap in use (`"count"`, KB). Needs `--gc marksweep`. [Details](#garbage-collection-collectgarbage) |
 
 *Language and inline assembly*
 
@@ -1421,6 +1423,28 @@ may still refer to a value made inside it. Tables made before the arena that
 grow inside it are handled automatically. See
 [USAGE.md](USAGE.md#7-heap-management---gc) for the details, an example, and
 `--gc-check`, which finds violations while you develop.
+
+---
+
+## Garbage collection: collectgarbage()
+
+```
+collectgarbage()              -> 0        (same as "collect")
+collectgarbage("collect")     -> 0        (a full collection now)
+collectgarbage("count")       -> number   (heap in use, in KB)
+collectgarbage("step")        -> true     (a full collection now)
+collectgarbage("stop")        -> 0        (no frame-end collections)
+collectgarbage("restart")     -> 0        (frame-end collections again)
+collectgarbage("isrunning")   -> boolean  (false after "stop")
+```
+
+Available in every API mode, **only when compiled with `--gc marksweep`**
+(or a `--#gc marksweep` hint); otherwise it is a compile error. A program's
+own `collectgarbage` keeps the name. The option must be a string literal.
+With `--gc marksweep` the collector also runs by itself at frame ends and
+when memory runs out, so most programs never call it. `"count"` is the heap
+in use, block headers included, after the last collection plus what was
+allocated since. See [USAGE.md](USAGE.md#mark-and-sweep---gc-marksweep).
 
 ---
 

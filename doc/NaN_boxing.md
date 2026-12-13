@@ -181,7 +181,8 @@ value  for eventually  memory  freeing functionality.  This sacrifice  is
 small in the grand scheme of things,  and works around the limited set of
 broad NaN-type categories only have two mode bits to work with. (The
 `--gc arena` mode does not use the tombstone: an arena frees by resetting the
-heap top, see [USAGE.md](USAGE.md#7-heap-management---gc).)
+heap top; `--gc marksweep` does not either: it decodes these same tags to find
+references, see [USAGE.md](USAGE.md#7-heap-management---gc).)
 
 The "payload" is  either a 22-bit memory address (covering  either ALL of
 RAM, or the  lowest 4MW/16MB of the  CART ROM address space),  or used to

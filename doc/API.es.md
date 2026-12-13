@@ -38,6 +38,7 @@ la consola no tiene ni lo uno ni lo otro; ver
 - [Teclado: key() / keyp() / kbd.\*](#teclado-key--keyp--kbd)
 - [Ratón: mouse() / mouse.\*](#ratón-mouse--mouse)
 - [Arenas del montón: arena.\*](#arenas-del-montón-arena)
+- [Recolección de basura: collectgarbage()](#recolección-de-basura-collectgarbage)
 - [Mapa de mosaicos: tilemap.\*](#mapa-de-mosaicos-tilemap)
 - [Tarjeta de memoria: memcard.\*](#tarjeta-de-memoria-memcard)
 - [Otros puertos de E/S en bruto](#otros-puertos-de-es-en-bruto)
@@ -132,6 +133,7 @@ nombre (`spr`, `rgba`, `color`, …) reemplaza al intrínseco.
 | `system.date()` / `system.time()` | cadena, 3 números | `"YYYY-MM-DD", a, m, d` / `"HH:MM:SS", h, m, s`. |
 | `system.frames()` / `system.cycles()` | número | Cuadros desde el encendido / ciclos de CPU en el cuadro actual (también sin `()`). |
 | `arena.mark()` / `arena.release(m)` / `arena.used()` | número / nil / número | Libera de una vez todo lo reservado desde una marca. Necesita `--gc arena`. [Detalles](#arenas-del-montón-arena) |
+| `collectgarbage([opc])` | número / booleano | Ejecuta el recolector ahora, o lee el montón en uso (`"count"`, KB). Necesita `--gc marksweep`. [Detalles](#recolección-de-basura-collectgarbage) |
 
 *Lenguaje y ensamblador en línea*
 
@@ -1517,6 +1519,30 @@ creadas antes de la arena que crecen dentro de ella se tratan
 automáticamente. Consulta [USAGE.es.md](USAGE.es.md#7-gestión-del-montón---gc)
 para los detalles, un ejemplo y `--gc-check`, que encuentra las infracciones
 durante el desarrollo.
+
+---
+
+## Recolección de basura: collectgarbage()
+
+```
+collectgarbage()              -> 0         (igual que "collect")
+collectgarbage("collect")     -> 0         (una recolección completa ahora)
+collectgarbage("count")       -> número    (montón en uso, en KB)
+collectgarbage("step")        -> true      (una recolección completa ahora)
+collectgarbage("stop")        -> 0         (sin recolecciones de fin de fotograma)
+collectgarbage("restart")     -> 0         (recolecciones de fin de fotograma otra vez)
+collectgarbage("isrunning")   -> booleano  (false tras "stop")
+```
+
+Disponible en todos los modos de API, **solo al compilar con
+`--gc marksweep`** (o una pista `--#gc marksweep`); si no, es un error de
+compilación. Un `collectgarbage` propio del programa conserva el nombre. La
+opción debe ser un literal de cadena. Con `--gc marksweep` el recolector
+también se ejecuta solo al final de los fotogramas y cuando se acaba la
+memoria, así que la mayoría de los programas nunca lo llaman. `"count"` es el
+montón en uso, cabeceras de bloque incluidas, tras la última recolección más
+lo reservado desde entonces. Consulta
+[USAGE.es.md](USAGE.es.md#marcado-y-barrido---gc-marksweep).
 
 ---
 

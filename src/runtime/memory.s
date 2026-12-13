@@ -69,8 +69,167 @@ __malloc_owned:
 ;;          their block over RAM word 0 (HEAP_POINTER) and onwards. The
 ;;          callers' old `IEQ Rn, 0 / JT Rn, __oom_handler` checks are now
 ;;          dead but harmless.
+;; With --gc marksweep (marksweep.s) the version under ;#if GC_MARKSWEEP
+;; runs instead: every block carries a 2-word header just below the address
+;; it returns ([P-2] = P XOR GC_MAGIC, [P-1] = size | GC_SIG | flags), and a
+;; heap top that would reach the stack runs a collection first.
 ;; ---------------------------------------------------------------------------
 __malloc:
+;#if GC_MARKSWEEP
+;#if GC_STRESS
+    CALL __gc_collect        ; --gc-stress: collect before every allocation
+;#endif
+    PUSH BP
+    MOV  BP, SP
+    MOV  R0, [BP+2]
+    IMAX R0, 2               ; a free block keeps [next, size]: 2 words or more
+    IADD R0, 2               ; + the header
+    MOV  R1, [GC_DEBT]
+    IADD R1, R0
+    MOV  [GC_DEBT], R1       ; words allocated since the last collection
+
+__malloc_gc_retry:
+    MOV  R0, [BP+2]
+    IMAX R0, 2               ; R0 = n
+    MOV  R1, [FREE_MASK]
+    JF   R1, __malloc_gc_bump
+
+    ;; the free lists: as below (__malloc_reuse), on payload sizes
+    MOV  R3, R0
+    CIF  R3
+    SHL  R3, -23
+    ISUB R3, 127             ; k = floor(log2 n)
+    IADD R3, FREE_BINS       ; &bin[k]
+    MOV  R6, 4
+__malloc_gc_fit_loop:
+    MOV  R1, [R3]
+    JF   R1, __malloc_gc_fit_none
+    MOV  R2, [R1+1]
+    IGE  R2, R0
+    JT   R2, __malloc_gc_fit_take
+    MOV  R3, R1
+    ISUB R6, 1
+    JT   R6, __malloc_gc_fit_loop
+    JMP  __malloc_gc_fit_none
+__malloc_gc_fit_take:
+    MOV  R2, [R1]
+    MOV  [R3], R2            ; unlink it
+    MOV  R2, R0
+    CIF  R2
+    SHL  R2, -23
+    ISUB R2, 127             ; its bin
+    JMP  __malloc_gc_took
+__malloc_gc_fit_none:
+    MOV  R2, R0
+    CIF  R2
+    SHL  R2, -23
+    ISUB R2, 127
+    MOV  R3, 2
+    SHL  R3, R2
+    ISUB R3, 1
+    NOT  R3                  ; bins above k
+    MOV  R1, [FREE_MASK]
+    AND  R1, R3
+    JF   R1, __malloc_gc_bump
+    MOV  R3, R1
+    ISGN R3
+    AND  R1, R3              ; the smallest bin that fits
+    CIF  R1
+    SHL  R1, -23
+    ISUB R1, 127
+    MOV  R2, R1
+    MOV  R3, R2
+    IADD R3, FREE_BINS
+    MOV  R1, [R3]
+    MOV  R6, [R1]
+    MOV  [R3], R6            ; unlink its first block
+;; R1 = the block, R0 = n, R2 = the bin it was in
+__malloc_gc_took:
+    MOV  R3, R2
+    IADD R3, FREE_BINS
+    MOV  R3, [R3]
+    JT   R3, __malloc_gc_split
+    MOV  R3, 1
+    SHL  R3, R2
+    NOT  R3
+    MOV  R6, [FREE_MASK]
+    AND  R6, R3
+    MOV  [FREE_MASK], R6     ; bin now empty
+__malloc_gc_split:
+    MOV  R2, [R1+1]
+    ISUB R2, R0              ; R2 = what is left over
+    MOV  R3, R2
+    ILT  R3, 4               ; room for a header and 2 words?
+    JT   R3, __malloc_gc_whole
+    MOV  R3, R0
+    OR   R3, GC_SIG
+    MOV  [R1-1], R3          ; the block shrinks to n words, in use
+    MOV  R3, R1
+    IADD R3, R0
+    IADD R3, 2               ; R3 = the remainder's payload
+    ISUB R2, 2               ; R2 = its size
+    MOV  R6, R3
+    XOR  R6, GC_MAGIC
+    MOV  [R3-2], R6
+    MOV  R6, R2
+    OR   R6, GC_SIG
+    OR   R6, GC_FREE
+    MOV  [R3-1], R6
+    MOV  [R3+1], R2
+    CIF  R2
+    SHL  R2, -23
+    ISUB R2, 127             ; its bin
+    MOV  R6, R2
+    IADD R6, FREE_BINS
+    MOV  R0, [R6]
+    MOV  [R3], R0
+    MOV  [R6], R3            ; pushed on its bin
+    MOV  R0, 1
+    SHL  R0, R2
+    MOV  R6, [FREE_MASK]
+    OR   R6, R0
+    MOV  [FREE_MASK], R6
+    JMP  __malloc_gc_got
+__malloc_gc_whole:
+    MOV  R3, [R1+1]
+    OR   R3, GC_SIG
+    MOV  [R1-1], R3          ; all of it, in use
+__malloc_gc_got:
+    MOV  R0, R1
+    JMP  __malloc_gc_done
+
+__malloc_gc_bump:
+    MOV  R1, [HEAP_POINTER]  ; R1 = the new header
+    MOV  R2, R1
+    IADD R2, R0
+    IADD R2, 2               ; R2 = the new heap top
+    MOV  R3, SP
+    ISUB R3, 1024
+    MOV  R6, R2
+    IGE  R6, R3
+    JT   R6, __malloc_gc_full
+    MOV  [HEAP_POINTER], R2
+    IADD R1, 2               ; the payload
+    MOV  R6, R1
+    XOR  R6, GC_MAGIC
+    MOV  [R1-2], R6
+    OR   R0, GC_SIG
+    MOV  [R1-1], R0
+    MOV  R0, R1
+__malloc_gc_done:
+    MOV  R1, 0
+    MOV  [GC_RETRY], R1
+    MOV  SP, BP
+    POP  BP
+    RET
+__malloc_gc_full:
+    MOV  R1, [GC_RETRY]
+    JT   R1, __oom_handler   ; collected already: really out of memory
+    MOV  R1, 1
+    MOV  [GC_RETRY], R1
+    CALL __gc_collect        ; preserves every register
+    JMP  __malloc_gc_retry
+;#else
     PUSH BP
     MOV  BP, SP
     MOV  R1, [FREE_MASK]
@@ -218,6 +377,7 @@ __malloc_split:
 __malloc_reuse_done:
     MOV  R0, R1
     JMP  __malloc_done
+;#endif
 
 ;; ---------------------------------------------------------------------------
 ;; __mfree: give a block back for __malloc to reuse.
@@ -235,8 +395,25 @@ __malloc_reuse_done:
 ;; would be handed out twice), and __malloc does not reuse blocks while an
 ;; arena is open (an object made there must lie above the mark, or the
 ;; release would not free it and --gc-check would take it for an old one).
+;; With --gc marksweep the size argument is not needed: the block's header
+;; has it (marksweep.s __gc_free_run makes it a free block).
 ;; ---------------------------------------------------------------------------
 __mfree:
+;#if GC_MARKSWEEP
+    PUSH BP
+    MOV  BP, SP
+    PUSH R0
+    PUSH R1
+    MOV  R0, [BP+3]          ; block
+    MOV  R1, [R0-1]
+    AND  R1, GC_SIZE         ; its size, from its header
+    CALL __gc_free_run
+    POP  R1
+    POP  R0
+    MOV  SP, BP
+    POP  BP
+    RET
+;#else
     PUSH BP
     MOV  BP, SP
     PUSH R0
@@ -278,6 +455,7 @@ __mfree_done:
     MOV  SP, BP
     POP  BP
     RET
+;#endif
 
 ;; ---------------------------------------------------------------------------
 ;; Out-Of-Memory Handler: Safely halts execution when memory is exhausted
