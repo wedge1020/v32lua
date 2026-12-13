@@ -856,6 +856,9 @@ SymbolNode *register_upvalue (const char *name, int offset)
         if (outer != NULL && outer->type != SYM_GLOBAL && outer->fn_alias != NULL) {
             sym->fn_alias = strdup(outer->fn_alias);
         }
+        if (outer != NULL && outer->type != SYM_GLOBAL) {
+            sym->is_float = outer->is_float;   // --int: a captured float local stays a float
+        }
     }
 
     if (current_scope->last == NULL) {

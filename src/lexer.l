@@ -378,6 +378,7 @@ static int compound_assign_token (NodeType op)
                                 val -= 65536.0;
                             }
                             yylval.number_val = val;
+                            g_lex_number_is_float = dot != NULL;
                             return (TOKEN_NUMBER);
                         }
 
@@ -401,11 +402,13 @@ static int compound_assign_token (NodeType op)
                                exports and hand-written tables use it --
                                warm_wheels.lua failed to parse without it */
                             yylval.number_val  = atof (yytext); 
+                            g_lex_number_is_float = strpbrk (yytext, ".eE") != NULL;
                             return (TOKEN_NUMBER); 
                         }
 
 \.[0-9]+([eE][+-]?[0-9]+)? {
                             yylval.number_val  = atof (yytext);
+                            g_lex_number_is_float = true;
                             return (TOKEN_NUMBER);
                         }
 

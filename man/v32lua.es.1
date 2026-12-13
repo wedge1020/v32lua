@@ -30,6 +30,7 @@ v32lua \- compila un subconjunto de Lua a ensamblador de Vircon32 y XML de cartu
 .RB [ \-\-gc
 .IR mode ]
 .RB [ \-\-gc\-check ]
+.RB [ \-\-int | \-\-float ]
 .RB [ \-\-allow\-float\-as\-clearcolor ]
 .RB [ \-\-xml\-preserve\-paths ]
 .RB [ \-\-keyboard
@@ -322,6 +323,22 @@ Con
 .BR "\-\-gc marksweep" ,
 recolecta antes de cada reserva: muy lento, para probar el recolector. Se
 ignora con un aviso en otros modos.
+.TP
+.B \-\-int
+Modo entero: los números son enteros de 32 bits y un float solo existe donde
+el programa lo pide (un literal float,
+.BR float() ,
+.BR math.sin ,
+\&...); la
+.B /
+entera trunca hacia cero, como en C. Solo la API nativa de Vircon32: los
+programas PICO\-8 y TIC\-80 se rechazan. Igual que la pista
+.BR \-\-#int .
+El modo float no cambia.
+.TP
+.B \-\-float
+Modo float, el valor por defecto; anula una pista
+.BR \-\-#int .
 .TP
 .B \-\-allow\-float\-as\-clearcolor
 Un número Lua dado a

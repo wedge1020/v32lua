@@ -137,8 +137,17 @@ void  node_for_numeric (ASTNode *node)
     int scratch = allocate_register();
     mark_register_live(scratch, 3);
 
+    // --int: an integer loop, unless the start, limit or step is a float:
+    // then the whole loop counts in float and the variable is a float local
+    bool int_loop   = g_int_mode && !expr_is_float(node->as.for_numeric.start_expr) &&
+                      !expr_is_float(node->as.for_numeric.stop_expr) &&
+                      !expr_is_float(node->as.for_numeric.step_expr);
+    bool float_loop = g_int_mode && !int_loop;
+
     // Evaluate and store LIMIT
-    generate_asm(node->as.for_numeric.stop_expr, scratch);
+    if (float_loop) intmode_gen_float(node->as.for_numeric.stop_expr, scratch);
+    else generate_asm(node->as.for_numeric.stop_expr, scratch);
+    if (!float_loop)
     emit_for_number(scratch, node->as.for_numeric.stop_expr, "limit");
     register_local(limit_var);
     get_variable_access_string(limit_var, access_limit);
@@ -151,11 +160,17 @@ void  node_for_numeric (ASTNode *node)
     if (!node->as.for_numeric.step_expr) {
         is_static_step = 1;
         static_step_val = 1.0;
+        if (int_loop) emit_asm("MOV R%d, 1 ; Default step = 1", scratch);
+        else
         emit_asm("MOV R%d, 1.000000 ; Default step = 1.0", scratch);
     } else if (node->as.for_numeric.step_expr->type == NODE_NUMBER) {
         is_static_step = 1;
         static_step_val = node->as.for_numeric.step_expr->as.number.val;
+        if (float_loop) intmode_gen_float(node->as.for_numeric.step_expr, scratch);
+        else
         generate_asm(node->as.for_numeric.step_expr, scratch);   // the literal's exact bits ("%f" kept 6 decimals)
+    } else if (float_loop) {
+        intmode_gen_float(node->as.for_numeric.step_expr, scratch);
     } else {
         generate_asm(node->as.for_numeric.step_expr, scratch);
         emit_for_number(scratch, node->as.for_numeric.step_expr, "step");
@@ -168,8 +183,11 @@ void  node_for_numeric (ASTNode *node)
     // Evaluate and store the hidden CONTROL variable (start value). This is
     // the loop's real driver -- raw stack slot, never boxed, never touched
     // by anything the Lua body can name.
+    if (float_loop) intmode_gen_float(node->as.for_numeric.start_expr, scratch);
+    else {
     generate_asm(node->as.for_numeric.start_expr, scratch);
     emit_for_number(scratch, node->as.for_numeric.start_expr, "initial");
+    }
     register_local(control_var);
     get_variable_access_string(control_var, access_control);
     emit_asm("MOV %s, R%d ; Save loop control counter to stack", access_control, scratch);
@@ -180,6 +198,7 @@ void  node_for_numeric (ASTNode *node)
     // with a sane value even if the loop body never runs a single iteration
     // (e.g. `for i = 10, 1 do ... end`) and something after the loop reads it.
     SymbolNode *index_sym = register_local(index_var);
+    if (float_loop) index_sym->is_float = true;
     emit_initialize_local(index_sym, scratch);
 
     // Done with scratch register
@@ -245,6 +264,10 @@ void  node_for_numeric (ASTNode *node)
         ensure_in_register(r_idx);
         ensure_in_register(r_lim);
 
+        if (int_loop) {
+            emit_asm("%s R%d, R%d ; Check if control is past the limit (exit condition)",
+                     static_step_val >= 0.0 ? "IGT" : "ILT", r_idx, r_lim);
+        } else
         if (static_step_val >= 0.0) {
             emit_asm("FGT R%d, R%d ; Check if control > limit (exit condition)", r_idx, r_lim);
         } else {
@@ -263,14 +286,14 @@ void  node_for_numeric (ASTNode *node)
         snprintf(pos_lbl, sizeof(pos_lbl), "__%s_for_pos_%d", ctx, label_id);
         snprintf(chk_lbl, sizeof(chk_lbl), "__%s_for_chk_%d", ctx, label_id);
 
-        emit_asm("FGE R%d, 0.000000 ; Check if step >= 0", r_step);
+        emit_asm(int_loop ? "IGE R%d, 0 ; Check if step >= 0" : "FGE R%d, 0.000000 ; Check if step >= 0", r_step);
         emit_asm("JT R%d, %s ; Jump if step is positive", r_step, pos_lbl);
 
-        emit_asm("FLT R%d, R%d ; control < limit?", r_idx, r_lim);
+        emit_asm(int_loop ? "ILT R%d, R%d ; control < limit?" : "FLT R%d, R%d ; control < limit?", r_idx, r_lim);
         emit_asm("JMP %s ; Jump to check", chk_lbl);
 
         emit_asm("%s:\n", pos_lbl);
-        emit_asm("FGT R%d, R%d ; control > limit?", r_idx, r_lim);
+        emit_asm(int_loop ? "IGT R%d, R%d ; control > limit?" : "FGT R%d, R%d ; control > limit?", r_idx, r_lim);
 
         emit_asm("%s:\n", chk_lbl);
         emit_asm("JT R%d, %s ; Exit if condition met", r_idx, end_label);
@@ -313,7 +336,7 @@ void  node_for_numeric (ASTNode *node)
     ensure_in_register(r_st);
 
     if (g_debug_mode) g_current_lua_line = for_header_line;   // the increment belongs to the 'for' line
-    emit_asm("FADD R%d, R%d ; control += step", r_calc, r_st);
+    emit_asm(int_loop ? "IADD R%d, R%d ; control += step" : "FADD R%d, R%d ; control += step", r_calc, r_st);
 
     // Plain raw store back into the hidden control slot -- no boxing, no
     // closure semantics, this variable is never Lua-visible.

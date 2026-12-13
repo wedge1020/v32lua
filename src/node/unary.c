@@ -11,6 +11,11 @@ void  node_unary (ASTNode *node, int  dest_reg)
         return;
     }
 
+    if (g_int_mode && node->as.unary.operator == OP_UNM) {
+        intmode_unm (node, dest_reg);           // see intmode.c
+        return;
+    }
+
     // Evaluate the operand into dest_reg
     generate_asm(node->as.unary.operand, dest_reg);
     

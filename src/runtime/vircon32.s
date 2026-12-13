@@ -1396,11 +1396,11 @@ _memcard_get_title_loop:
     MOV   R1, [BP-1]
     PUSH  R1                            ; table
     MOV   R1, [BP-3]
-    CIF   R1                            ; key as a real Lua number
+    CIF   R1                            ; key as a real Lua number ;#i
     PUSH  R1
     MOV   R1, [BP-2]
     MOV   R1, [R1]                      ; the raw title word
-    CIF   R1                            ; ... its integer value, as a number
+    CIF   R1                            ; ... its integer value, as a number ;#i
     PUSH  R1
     CALL  __builtin_table_set
     IADD  SP, 3
@@ -1625,7 +1625,7 @@ _memcard_title_table_loop:
     MOV   R1, [BP+2]
     PUSH  R1                            ; table (boxed)
     MOV   R1, [BP-1]
-    CIF   R1                            ; key as a real Lua number
+    CIF   R1                            ; key as a real Lua number ;#i
     PUSH  R1
     CALL  __builtin_table_get
     IADD  SP, 2                         ; R0 = t[i] (BOXED_NIL if absent)
@@ -1645,7 +1645,7 @@ _memcard_title_table_loop:
     ;; number -> its integer bits: the inverse of the read form's
     ;; per-element CIF, so a value read from memcard.title() round-trips
     ;; bit-exactly, signed words included.
-    CFI   R0
+    CFI   R0 ;#i
     JMP   _memcard_title_store_word
 
 _memcard_title_store_zero:
@@ -1782,7 +1782,7 @@ __builtin_vircon32_memcard_append:
     ;; like any other value -- CFI it back to a raw hardware int here for
     ;; this routine's own arithmetic.
     MOV   R1, [VIRCON32_MEMCARD_CURSOR_ADDR]
-    CFI   R1
+    CFI   R1 ;#i
     PUSH  R1                            ; [BP-1] = old_cursor
 
     ;; --- 2. This entry's base address, saturated to stay on-card ---
@@ -1828,7 +1828,7 @@ _memcard_append_scalar:
     ;; where the equivalent CIF is NOT a no-op.
     MOV   R5, [BP-2]                    ; base_addr
     MOV   R7, 0                         ; TAG_SCALAR
-    CIF   R7
+    CIF   R7 ;#i
     MOV   [R5], R7
     IADD  R5, 1
     MOV   R6, [BP+2]                    ; the value itself is already a
@@ -1844,7 +1844,7 @@ _memcard_append_is_string:
     PUSH  R0
     CALL  __builtin_string_len          ; R0 = length, boxed
     IADD  SP, 1
-    CFI   R0                            ; R0 = length, hardware integer
+    CFI   R0                            ; R0 = length, hardware integer ;#i
     PUSH  R0                            ; [BP-3] = length (raw int -- loop counter)
 
     MOV   R0, [BP+2]
@@ -1861,12 +1861,12 @@ _memcard_append_is_string:
     ;; "memcard.load(pos) == 1" against an unconverted tag would never
     ;; match.
     MOV   R7, 1
-    CIF   R7                            ; TAG_STRING, as a real Lua number
+    CIF   R7                            ; TAG_STRING, as a real Lua number ;#i
     MOV   [R5], R7
     IADD  R5, 1
 
     MOV   R7, R6                        ; a COPY of the length -- R6 itself
-    CIF   R7                            ; stays a raw int; the loop below
+    CIF   R7                            ; stays a raw int; the loop below ;#i
     MOV   [R5], R7                      ; still needs it that way
     IADD  R5, 1
 
@@ -1882,7 +1882,7 @@ _memcard_append_str_copy:
     ;; memcard.load() at a char's position reads back the same value
     ;; string.byte() would report for it.
     MOV   R7, [R4]
-    CIF   R7
+    CIF   R7 ;#i
     MOV   [R5], R7
     IADD  R4, 1
     IADD  R5, 1
@@ -1933,11 +1933,11 @@ _memcard_append_table_count_done:
     ;; --- Write the header: [TAG_TABLE][pair_count] ---
     MOV   R5, [BP-2]                    ; base_addr
     MOV   R7, 2                         ; TAG_TABLE
-    CIF   R7
+    CIF   R7 ;#i
     MOV   [R5], R7
     IADD  R5, 1
     MOV   R7, R3
-    CIF   R7
+    CIF   R7 ;#i
     MOV   [R5], R7
     IADD  R5, 1
 
@@ -1979,7 +1979,7 @@ _memcard_append_store_cursor:
     JF    R3, _memcard_append_cursor_ok
     MOV   R1, R2
 _memcard_append_cursor_ok:
-    CIF   R1                            ; store as a real Lua number --
+    CIF   R1                            ; store as a real Lua number -- ;#i
     MOV   [VIRCON32_MEMCARD_CURSOR_ADDR], R1  ; see the read at the top
 
     ;; --- Return the original value, matching save()'s convention ---
@@ -2028,7 +2028,7 @@ __builtin_vircon32_memcard_load_table:
     ;; --- 1. Resolve + clamp the entry address (same as every other
     ;; memcard position argument in this file) ---
     MOV   R1, [BP+2]
-    CFI   R1
+    CFI   R1 ;#i
     IADD  R1, VIRCON32_MEMCARD_DATA_BASE
     MOV   R2, R1
     ILT   R2, VIRCON32_MEMCARD_BASE
@@ -2044,13 +2044,13 @@ _memcard_loadtable_hi_ok:
 
     ;; --- 2. Validate the tag before trusting anything after it ---
     MOV   R2, [R1]
-    CFI   R2
+    CFI   R2 ;#i
     IEQ   R2, 2                         ; TAG_TABLE
     JF    R2, _memcard_loadtable_bad_tag
 
     ;; --- 3. Pair count ---
     MOV   R2, [R1+1]
-    CFI   R2
+    CFI   R2 ;#i
     PUSH  R2                            ; [BP-2] = pair_count
 
     ;; --- 4. Build a fresh table -- nothing live in registers to lose

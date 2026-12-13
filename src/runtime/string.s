@@ -214,7 +214,7 @@ __eq_check_right_number:
 
 __eq_both_numbers:
     ;; Both operands are raw floats - use float equality
-    FEQ  R1, R2
+    FEQ  R1, R2 ;#i IEQ  R1, R2
     JT   R1, __eq_return_true
     JMP  __eq_return_false
 
@@ -330,11 +330,11 @@ __builtin_relcmp:
 
     ;; --- Both operands are raw floats: compare numerically ---
     MOV  R4, R1                 ; preserve Left (FLT overwrites its dest reg)
-    FLT  R1, R2                 ; R1 = (Left < Right) ? 1 : 0
+    FLT  R1, R2                 ; R1 = (Left < Right) ? 1 : 0 ;#i ILT  R1, R2
     JT   R1, __relcmp_less
 
     MOV  R1, R4                 ; restore Left
-    FGT  R1, R2                 ; R1 = (Left > Right) ? 1 : 0
+    FGT  R1, R2                 ; R1 = (Left > Right) ? 1 : 0 ;#i IGT  R1, R2
     JT   R1, __relcmp_greater
 
     JMP  __relcmp_equal
@@ -526,7 +526,7 @@ __builtin_string_len:
 __string_len_done:
     ;; 4. Convert integer count in R1 to a Vircon32 Float in R0
     MOV  R0, R1
-    CIF  R0                     ; Cast Integer to Float (Standard Lua number)
+    CIF  R0                     ; Cast Integer to Float (Standard Lua number) ;#i
 
     MOV  SP, BP
     POP  BP
@@ -764,6 +764,9 @@ __builtin_ftoa:
     JT   R4, __oom_handler
 
     MOV  R2, R0                 ; R2 = locked-in base pointer
+;#if INTMODE
+    MOV  R10, 0                 ; --int: the value is an integer
+;#endif
     JMP  __ftoa_shared_body
 
 ;; ---------------------------------------------------------------------------
@@ -819,6 +822,9 @@ __builtin_ftoa_scratch_a:
 
 __ftoa_scratch_a_have_buffer:
     MOV  R2, [FTOA_SCRATCH_PTR_A]
+;#if INTMODE
+    MOV  R10, 0                 ; --int: the value is an integer
+;#endif
     JMP  __ftoa_shared_body
 
 ;; ---------------------------------------------------------------------------
@@ -860,6 +866,9 @@ __builtin_ftoa_scratch_b:
 
 __ftoa_scratch_b_have_buffer:
     MOV  R2, [FTOA_SCRATCH_PTR_B]
+;#if INTMODE
+    MOV  R10, 0                 ; --int: the value is an integer
+;#endif
     ;; falls straight through into the shared body below
 
 ;; ===========================================================================
@@ -883,6 +892,22 @@ __ftoa_shared_body:
     JF   R4, __ftoa_precision_clamped   ; precision <= 17 -> nothing to clamp
     MOV  R8, 17
 __ftoa_precision_clamped:
+;#if INTMODE
+    ;; --int: an integer value (R10 = 0) is its own integer part, with no
+    ;; fraction; a float (R10 = 1, __builtin_ftoa_float) goes on below
+    JT   R10, __ftoa_float_value
+    MOV  R4, R3
+    ILT  R4, 0
+    JF   R4, __ftoa_int_positive
+    MOV  R5, 45                 ; ASCII '-'
+    MOV  [R9], R5
+    IADD R9, 1
+__ftoa_int_positive:
+    MOV  R7, R3                 ; integer part
+    MOV  R5, 0                  ; fraction: 0.0
+    JMP  __ftoa_have_parts
+__ftoa_float_value:
+;#endif
 
     ;; --- Sign ---
     MOV  R4, R3
@@ -904,6 +929,9 @@ __ftoa_extract_int:
     CIF  R6
     MOV  R5, R3
     FSUB R5, R6                 ; R5 = fractional part (0 <= R5 < 1)
+;#if INTMODE
+__ftoa_have_parts:
+;#endif
 
     ;; --- Decide effective precision ---
     MOV  R12, R8                ; R12 = effective precision digit count
@@ -981,6 +1009,15 @@ __ftoa_write_int_only:
     ;; to use as scratch here, since the real fraction data is on the stack)
     ;; ==========================================================
 __ftoa_write_int_common:
+;#if INTMODE
+    ;; --int: the digits are taken from -|n| (always representable), so
+    ;; math.mininteger prints too; each IMOD digit is then in -9..0
+    MOV  R6, R7
+    ILT  R6, 0
+    JT   R6, __ftoa_int_negated
+    ISGN R7
+__ftoa_int_negated:
+;#endif
     MOV  R6, R7
     INE  R6, 0
     JT   R6, __ftoa_int_nonzero
@@ -999,6 +1036,9 @@ __ftoa_int_loop:
 
     MOV  R5, R7
     IMOD R5, 10
+;#if INTMODE
+    ISGN R5
+;#endif
     IADD R5, 48
     MOV  [R9], R5
     IADD R9, 1
@@ -1281,10 +1321,10 @@ __ton_hex_try_lower:
     IADD R2, 10
 
 __ton_hex_digit_value_ready:
-    CIF  R2
-    MOV  R7, 16.0
-    FMUL R4, R7
-    FADD R4, R2
+    CIF  R2 ;#i
+    MOV  R7, 16.0 ;#i MOV  R7, 16
+    FMUL R4, R7 ;#i IMUL R4, R7
+    FADD R4, R2 ;#i IADD R4, R2
     IADD R5, 1
     IADD R0, 1
     JMP  __ton_hex_digit_loop
@@ -1310,10 +1350,10 @@ __ton_decimal_int_loop:
     IGT  R6, 9
     JT   R6, __ton_decimal_int_done
 
-    CIF  R2
-    MOV  R7, 10.0
-    FMUL R4, R7
-    FADD R4, R2
+    CIF  R2 ;#i
+    MOV  R7, 10.0 ;#i MOV  R7, 10
+    FMUL R4, R7 ;#i IMUL R4, R7
+    FADD R4, R2 ;#i IADD R4, R2
     IADD R5, 1
     IADD R0, 1
     JMP  __ton_decimal_int_loop
@@ -1325,7 +1365,7 @@ __ton_decimal_int_done:
     JF   R2, __ton_decimal_done
 
     IADD R0, 1
-    MOV  R8, 10.0                    ; R8 = running divisor
+    MOV  R8, 10.0                    ; R8 = running divisor ;#i
 __ton_decimal_frac_loop:
     MOV  R1, [R0]
     MOV  R2, R1
@@ -1337,12 +1377,12 @@ __ton_decimal_frac_loop:
     IGT  R6, 9
     JT   R6, __ton_decimal_done
 
-    CIF  R2
+    CIF  R2 ;#i
     MOV  R7, R2
-    FDIV R7, R8
-    FADD R4, R7
-    MOV  R7, 10.0
-    FMUL R8, R7
+    FDIV R7, R8 ;#i
+    FADD R4, R7 ;#i
+    MOV  R7, 10.0 ;#i
+    FMUL R8, R7 ;#i
     IADD R5, 1
     IADD R0, 1
     JMP  __ton_decimal_frac_loop
@@ -1381,8 +1421,8 @@ __ton_check_terminator:
     MOV  R6, R3
     IEQ  R6, 0
     JT   R6, __ton_return_positive
-    MOV  R7, -1.0
-    FMUL R4, R7
+    MOV  R7, -1.0 ;#i
+    FMUL R4, R7 ;#i ISGN R4
 __ton_return_positive:
     MOV  R0, R4
     MOV  SP, BP
@@ -1427,7 +1467,7 @@ __builtin_string_byte:
     ;; Start index provided - the IEQ above destructively overwrote R2 with
     ;; its own 0/1 result, so reload the real argument before converting it.
     MOV   R2, [BP+3]
-    CFI   R2                 ; Convert float to integer
+    CFI   R2                 ; Convert float to integer ;#i
     ISUB  R2, 1              ; Convert to 0-based index
     JMP   __string_byte_check_end
 
@@ -1442,7 +1482,7 @@ __string_byte_check_end:
 
     ;; Same fix: reload R3 before converting, IEQ above clobbered it.
     MOV   R3, [BP+4]
-    CFI   R3
+    CFI   R3 ;#i
     ISUB  R3, 1
     JMP   __string_byte_validate
 
@@ -1506,7 +1546,7 @@ __string_byte_end_ok:
     JF    R5, __string_byte_nonul
     MOV   R0, 0
 __string_byte_nonul:
-    CIF   R0                  ; Convert to Lua float
+    CIF   R0                  ; Convert to Lua float ;#i
     JMP   __string_byte_done
 
     ;; --- Error handling ---
@@ -1582,7 +1622,7 @@ __string_char_copy_loop:
     JT    R6, __string_char_copy_done
 
     ;; Convert Lua float byte to integer and store
-    CFI   R3                  ; Convert float to integer (byte value) --
+    CFI   R3                  ; Convert float to integer (byte value) -- ;#i
                                 ; R3 is untouched by the check above, so
                                 ; this now converts the real argument.
     ;; A NUL byte can't be stored as 0 (strings end at the first 0 word):
@@ -1881,7 +1921,7 @@ __string_format_handle_di:
     PUSH R4
     PUSH R5
     PUSH R6
-    CALL __string_format_trunc_toward_zero  ; NEW: R0 = truncated (was: raw rounding via precision-0 ftoa)
+    CALL __string_format_trunc_toward_zero  ; NEW: R0 = truncated (was: raw rounding via precision-0 ftoa) ;#i
     PUSH R0
     MOV  R2, 0
     PUSH R2                     ; precision 0: no '.' (value is already integral now)
@@ -1902,7 +1942,7 @@ __string_format_handle_u:
     PUSH R4
     PUSH R5
     PUSH R6
-    CALL __string_format_trunc_toward_zero
+    CALL __string_format_trunc_toward_zero ;#i
     PUSH R0
     MOV  R2, 0
     PUSH R2
@@ -1994,7 +2034,7 @@ __string_format_handle_c:
     MOV  R2, R0
     IEQ  R2, BOXED_NIL
     JT   R2, __string_format_arg_nil
-    CFI  R0
+    CFI  R0 ;#i
     AND  R0, 255
     MOV  [R5], R0
     IADD R5, 1
@@ -2067,15 +2107,15 @@ __string_format_itoa_hex:
     MOV  [BP-3], R3
 __hex_precision_clamped:
 
-    CALL __string_format_trunc_toward_zero
+    CALL __string_format_trunc_toward_zero ;#i
 
     MOV  R3, R0
-    FLT  R3, 0.0
+    FLT  R3, 0.0 ;#i MOV  R3, 0
     MOV  [BP-2], R3
 
     JF   R3, __hex_have_magnitude
-    MOV  R4, -1.0
-    FMUL R0, R4
+    MOV  R4, -1.0 ;#i
+    FMUL R0, R4 ;#i
 __hex_have_magnitude:
     ;; --- NEW: split magnitude into hi/lo 16-bit halves BEFORE converting
     ;; to int. CFI saturates at INT32_MAX (2147483647); a full 32-bit
@@ -2083,15 +2123,15 @@ __hex_have_magnitude:
     ;; silently clamp to 0x7FFFFFFF otherwise. Each half maxes at 65535,
     ;; safely inside int32 for the entire uint32 span.
     MOV  R6, R0              ; R6 = magnitude (float), full precision kept
-    MOV  R5, 65536.0
-    FDIV R0, R5                ; R0 = magnitude / 65536
-    FLR  R0                      ; R0 = hi (float)
+    MOV  R5, 65536.0 ;#i
+    FDIV R0, R5                ; R0 = magnitude / 65536 ;#i SHL  R0, -16
+    FLR  R0                      ; R0 = hi (float) ;#i
     MOV  R4, R0                   ; R4 = hi (float), stashed
-    FMUL R0, R5                    ; R0 = hi * 65536
-    FSUB R6, R0                      ; R6 = magnitude - hi*65536 = lo (float)
-    CFI  R6                            ; R6 = lo (raw int, 0-65535)
+    FMUL R0, R5                    ; R0 = hi * 65536 ;#i SHL  R0, 16
+    FSUB R6, R0                      ; R6 = magnitude - hi*65536 = lo (float) ;#i ISUB R6, R0
+    CFI  R6                            ; R6 = lo (raw int, 0-65535) ;#i
     MOV  R0, R4
-    CFI  R0                              ; R0 = hi (raw int, 0-65535)
+    CFI  R0                              ; R0 = hi (raw int, 0-65535) ;#i
 
     PUSH R0                    ; spill hi across the malloc call below
     PUSH R6                     ; spill lo across the malloc call below
@@ -2423,12 +2463,12 @@ __builtin_string_sub:
     CALL  __builtin_string_len
     IADD  SP, 1
     MOV   R4, R0
-    CFI   R4                   ; R4 = length (integer)
+    CFI   R4                   ; R4 = length (integer) ;#i
     POP   R1                   ; restore string pointer
 
     ;; --- Step 2: Load & normalize start index i (required, 1-based) ---
     MOV   R6, [BP+3]
-    CFI   R6                   ; R6 = i (raw integer, may be negative or 0)
+    CFI   R6                   ; R6 = i (raw integer, may be negative or 0) ;#i
 
     MOV   R5, R6
     ILT   R5, 0
@@ -2451,7 +2491,7 @@ __string_sub_j_load:
     JT    R5, __string_sub_j_default
 
     MOV   R7, [BP+4]            ; reload -- IEQ above only clobbered R5
-    CFI   R7
+    CFI   R7 ;#i
 
     MOV   R5, R7
     ILT   R5, 0
@@ -2577,7 +2617,7 @@ __builtin_string_upper:
     CALL  __builtin_string_len
     IADD  SP, 1
     MOV   R4, R0
-    CFI   R4
+    CFI   R4 ;#i
     POP   R1
 
     MOV   R2, R4
@@ -2661,7 +2701,7 @@ __builtin_string_lower:
     CALL  __builtin_string_len
     IADD  SP, 1
     MOV   R4, R0
-    CFI   R4
+    CFI   R4 ;#i
     POP   R1
 
     MOV   R2, R4
@@ -2740,11 +2780,11 @@ __builtin_string_rep:
     CALL  __builtin_string_len
     IADD  SP, 1
     MOV   R4, R0
-    CFI   R4
+    CFI   R4 ;#i
     POP   R1
 
     MOV   R6, [BP+3]
-    CFI   R6
+    CFI   R6 ;#i
 
     MOV   R5, R6
     IGT   R5, 0
@@ -2867,7 +2907,7 @@ __builtin_string_reverse:
     CALL  __builtin_string_len
     IADD  SP, 1
     MOV   R4, R0
-    CFI   R4
+    CFI   R4 ;#i
     POP   R1
 
     MOV   R2, R4
@@ -2998,12 +3038,12 @@ __string_find_advance_outer:
 
 __string_find_matched:
     MOV   R0, R8
-    CIF   R0
+    CIF   R0 ;#i
     JMP   __string_find_done
 
 __string_find_match_at_start:
     MOV   R0, 1
-    CIF   R0
+    CIF   R0 ;#i
     JMP   __string_find_done
 
 __string_find_not_found:
@@ -3055,14 +3095,14 @@ __builtin_string_gsub:
     CALL  __builtin_string_len
     IADD  SP, 1
     MOV   R3, R0
-    CFI   R3                     ; R3 = len(s)
+    CFI   R3                     ; R3 = len(s) ;#i
 
     MOV   R0, [BP+3]           ; Arg 1: the BOXED pattern (NOT R8)
     PUSH  R0
     CALL  __builtin_string_len
     IADD  SP, 1
     MOV   R4, R0
-    CFI   R4                     ; R4 = len(pattern)
+    CFI   R4                     ; R4 = len(pattern) ;#i
 
     MOV   R1, R4
     IEQ   R1, 0
@@ -3073,7 +3113,7 @@ __builtin_string_gsub:
     CALL  __builtin_string_len
     IADD  SP, 1
     MOV   R5, R0
-    CFI   R5                     ; R5 = len(repl)
+    CFI   R5                     ; R5 = len(repl) ;#i
 
     ;; --- Pass 1: count non-overlapping matches ---
     MOV   R0, R7
@@ -3217,7 +3257,7 @@ __string_gsub_no_match_copy:
     CALL  __builtin_string_len
     IADD  SP, 1
     MOV   R3, R0
-    CFI   R3
+    CFI   R3 ;#i
 
     MOV   R1, R3
     IADD  R1, 1
@@ -3520,10 +3560,10 @@ __mvsb_isstr:
     MOV  R0, R2
     IEQ  R0, BOXED_NIL
     JF   R0, __mvsb_have_i
-    MOV  R2, 1.0
+    MOV  R2, 1.0 ;#i MOV  R2, 1
 __mvsb_have_i:
-    FLR  R2
-    CFI  R2
+    FLR  R2 ;#i
+    CFI  R2 ;#i
     MOV  R0, R2
     ILT  R0, 0
     JF   R0, __mvsb_i_pos
@@ -3542,8 +3582,8 @@ __mvsb_i_ok:
     MOV  R3, R2                  ; j defaults to i
     JMP  __mvsb_j_pos
 __mvsb_have_j:
-    FLR  R3
-    CFI  R3
+    FLR  R3 ;#i
+    CFI  R3 ;#i
     MOV  R0, R3
     ILT  R0, 0
     JF   R0, __mvsb_j_pos
@@ -3575,7 +3615,7 @@ __mvsb_loop:
     JF   R6, __mvsb_nonul
     MOV  R0, 0
 __mvsb_nonul:
-    CIF  R0
+    CIF  R0 ;#i
     MOV  [R5], R0
     IADD R1, 1
     IADD R5, 1
@@ -3627,7 +3667,7 @@ __builtin_tonumber_base:
     AND   R1, NAN_VALUE
     IEQ   R1, NAN_VALUE
     JT    R1, __tnb_nil               ; not a number
-    CFI   R5
+    CFI   R5 ;#i
     MOV   R1, R5
     ILT   R1, 2
     JT    R1, __tnb_nil
@@ -3635,7 +3675,7 @@ __builtin_tonumber_base:
     IGT   R1, 36
     JT    R1, __tnb_nil
     MOV   R6, R5
-    CIF   R6                          ; R6 = base as a float
+    CIF   R6                          ; R6 = base as a float ;#i
 
     ;; --- s: a string ---
     MOV   R0, [BP+3]
@@ -3662,7 +3702,7 @@ __tnb_is_string:
     MOV   R3, 1
     IADD  R0, 1
 __tnb_digits:
-    MOV   R4, 0.0                     ; value
+    MOV   R4, 0.0                     ; value ;#i MOV   R4, 0
     MOV   R2, 0                       ; digits seen
 __tnb_loop:
     MOV   R1, [R0]
@@ -3687,9 +3727,9 @@ __tnb_have_digit:
     MOV   R1, R7
     IGE   R1, R5                      ; digit >= base: not part of the number
     JT    R1, __tnb_end
-    FMUL  R4, R6
-    CIF   R7
-    FADD  R4, R7
+    FMUL  R4, R6 ;#i IMUL  R4, R6
+    CIF   R7 ;#i
+    FADD  R4, R7 ;#i IADD  R4, R7
     IADD  R2, 1
     IADD  R0, 1
     JMP   __tnb_loop
@@ -3699,7 +3739,7 @@ __tnb_end:
     MOV   R1, [R0]
     JT    R1, __tnb_nil               ; something else follows
     JF    R3, __tnb_done
-    FSGN  R4
+    FSGN  R4 ;#i ISGN  R4
 __tnb_done:
     MOV   R0, R4
     JMP   __tnb_ret
@@ -3779,3 +3819,40 @@ __arith_coerce_done:
     POP  R2
     POP  R1
     RET
+;#if INTMODE
+
+;; ===========================================================================
+;; --int: floats as text. A float (the bits of an IEEE-754 single) is only
+;; ever a temporary in integer mode; tostring(), print() and .. of one come
+;; here. __builtin_ftostring: [BP+2] = float bits -> R0 = boxed RAM string,
+;; like tostring() of a number in float mode (default precision).
+;; __builtin_ftoa_float: as __builtin_ftoa, for float bits.
+;; ===========================================================================
+__builtin_ftostring:
+    PUSH BP
+    MOV  BP, SP
+    MOV  R0, [BP+2]
+    PUSH R0
+    MOV  R0, -1
+    PUSH R0                     ; default precision
+    CALL __builtin_ftoa_float
+    IADD SP, 2
+    OR   R0, BOXED_RAMSTRING
+    MOV  SP, BP
+    POP  BP
+    RET
+
+__builtin_ftoa_float:
+    PUSH BP
+    MOV  BP, SP
+    MOV  R0, 48
+    PUSH R0
+    CALL __malloc
+    IADD SP, 1
+    MOV  R4, R0
+    IEQ  R4, 0
+    JT   R4, __oom_handler
+    MOV  R2, R0
+    MOV  R10, 1                 ; the value is a float
+    JMP  __ftoa_shared_body
+;#endif

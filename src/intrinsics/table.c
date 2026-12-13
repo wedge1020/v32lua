@@ -290,7 +290,7 @@ int emit_table_pack_intrinsic(ASTNode *node, int dest_reg)
 
         int key_reg = allocate_register();
         emit_asm("    MOV R%d, %d\n", key_reg, idx);
-        emit_asm("    CIF R%d ; key as Lua float\n", key_reg);
+        if (!g_int_mode) emit_asm("    CIF R%d ; key as Lua float\n", key_reg);
 
         emit_asm("    PUSH R%d ; Table Pointer\n", t_reg);
         emit_asm("    PUSH R%d ; Key\n", key_reg);
@@ -310,7 +310,7 @@ int emit_table_pack_intrinsic(ASTNode *node, int dest_reg)
 
     int n_val_reg = allocate_register();
     emit_asm("    MOV R%d, %d\n", n_val_reg, arg_count);
-    emit_asm("    CIF R%d ; n as Lua float\n", n_val_reg);
+    if (!g_int_mode) emit_asm("    CIF R%d ; n as Lua float\n", n_val_reg);
 
     emit_asm("    PUSH R%d ; Table Pointer\n", t_reg);
     emit_asm("    PUSH R%d ; Key \"n\"\n", n_key_reg);

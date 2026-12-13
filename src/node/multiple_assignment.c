@@ -121,9 +121,18 @@ static void emit_multiple_assignment_table_unpack(ASTNode *targets_head, ASTNode
 // Stores val_reg into one assignment target: a variable (local declaration
 // or plain store) or a table field / index (t.k = v, t[i] = v). Shared by the
 // ordinary path and the multi-return path, so both handle the same targets.
+// --int: the value being stored is already float bits (the standard path
+// generated it for a float local); otherwise an integer stored in an
+// existing float local is converted first.
+static bool s_value_is_float = false;
+
 static void store_assignment_target(ASTNode *tgt, int val_reg, bool is_local)
 {
     if (tgt->type == NODE_IDENTIFIER) {
+        if (g_int_mode && !is_local && !s_value_is_float &&
+            intmode_store_is_float(tgt, NULL, false)) {
+            emit_asm("CIF R%d ; integer -> float local", val_reg);
+        }
         if (is_local) {
             SymbolNode *sym = register_local(tgt->as.id.name);
             emit_initialize_local(sym, val_reg);
@@ -530,6 +539,7 @@ static void node_multiple_assignment_body(ASTNode *node)
         // target is written.
         ASTNode *scan_val = curr_val;
         ASTNode *values_arr[64];
+        bool     value_float[64] = { false };   // --int: generated as float bits
         for (int i = 0; i < n; i++) {
             values_arr[i] = scan_val;
 
@@ -559,6 +569,10 @@ static void node_multiple_assignment_body(ASTNode *node)
             mark_register_live(tmp_reg, 1);
 
             if (scan_val != NULL) {
+                value_float[i] = intmode_store_is_float(targets_arr[i], scan_val,
+                                                        node->as.mult_assign.is_local);
+                if (value_float[i]) intmode_gen_float(scan_val, tmp_reg);
+                else
                 generate_asm(scan_val, tmp_reg);
                 scan_val = scan_val->next;
             } else {
@@ -588,9 +602,12 @@ static void node_multiple_assignment_body(ASTNode *node)
                                      v->as.func_ptr.func_def != NULL)
                                   ? v->as.func_ptr.mangled_name : NULL;
                 }
+                if (value_float[i]) sym->is_float = true;   // --int: a float local
                 emit_initialize_local(sym, val_reg);
             } else {
+                s_value_is_float = value_float[i];
                 store_target_at(tgt, i, val_reg, node->as.mult_assign.is_local);
+                s_value_is_float = false;
             }
 
             unlock_pinned_register(val_reg);

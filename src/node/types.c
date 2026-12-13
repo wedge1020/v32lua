@@ -122,11 +122,15 @@ void  node_identifier (ASTNode *node, int  dest_reg)
         return;
     }
 
+    if (g_int_mode && intmode_identifier (node, dest_reg)) return;   // a float local, as an integer
+
     emit_load_variable (node -> as.id.name, dest_reg);
 }
 
 void  node_number (ASTNode *node, int  dest_reg)
 {
+    if (g_int_mode) { intmode_number (node, dest_reg); return; }
+
     // The float's exact bits: "%f" printed 6 decimals, so 1e-7 became 0
     // and 0.70710678 lost precision.
     float    f = (float) node -> as.number.val;
@@ -156,12 +160,14 @@ void node_concat (ASTNode *node, int dest_reg)
     // left R0 holding a stale value: `math.floor(7.9) .. ""` produced the
     // PREVIOUS concatenation's result, `"y" .. math.floor(7.9)` gave "yy".)
     int reg = allocate_register();
+    if (!intmode_tostring_arg(node->as.binary.left, reg))     // --int: a float operand
     generate_asm(node->as.binary.left, reg);
     ensure_in_register(reg);
     emit_asm("PUSH R%d             ; Save left operand\n", reg);
     unlock_register(reg);
 
     reg = allocate_register();
+    if (!intmode_tostring_arg(node->as.binary.right, reg))
     generate_asm(node->as.binary.right, reg);
     ensure_in_register(reg);
     emit_asm("PUSH R%d             ; Save right operand\n", reg);

@@ -155,7 +155,7 @@ CARTresource *cart_resource_append_generated (CARTresource **head, CARTresource 
 // ---------------------------------------------------------------------------
 static const char *const k_known_hints[] = {
     "api", "p8", "rate", "p8rate", "bezel", "keyboard", "mouse", "gc", "gc-check",
-    "fast-circles", "skip-fn", "hook-fn", "bdr-step", "allow-float-as-clearcolor",
+    "int", "float", "fast-circles", "skip-fn", "hook-fn", "bdr-step", "allow-float-as-clearcolor",
     "version", "title", "titleopt", "no-diff-opt-title",
     "texture", "sound", "tilemap", "include", NULL
 };
@@ -224,7 +224,7 @@ static void check_hint_syntax (const char *action, int tokens, const char *raw_h
     {
         compiler_warning (ERR_SEMANTIC, yylineno,
             "unknown hint '--#%s' ignored (known hints: api, p8, title, titleopt, version, texture, "
-            "sound, tilemap, include, rate, bezel, keyboard, mouse, gc, gc-check, fast-circles, "
+            "sound, tilemap, include, rate, bezel, keyboard, mouse, gc, gc-check, int, float, fast-circles, "
             "skip-fn, hook-fn, bdr-step, allow-float-as-clearcolor, no-diff-opt-title); "
             "to write a plain comment, put a space after the dashes: -- #...", action);
     }
@@ -364,6 +364,13 @@ ASTNode *make_node_cart_hint (const char *raw_hint)
             g_gc_mode = mode;
         }
         node->as.cart_hint.value = strdup (param1);
+    }
+    else if (strcmp(action, "int") == 0 || strcmp(action, "float") == 0) {
+        // --#int: integer mode (intmode.c); --#float: the default. --int /
+        // --float on the command line win.
+        if (!g_cli_numbers_set) {
+            g_int_mode = action[0] == 'i';
+        }
     }
     else if (strcmp(action, "gc-check") == 0) {
         // --#gc-check: the arena escape check (gc.c), as --gc-check

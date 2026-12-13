@@ -281,6 +281,7 @@ static void emit_folded (double v, int dest_reg)
 
 void node_bitop (ASTNode *node, int dest_reg)
 {
+    if (g_int_mode) { intmode_bitop (node, dest_reg); return; }   // on the integer (intmode.c)
     ASTNode *l = node->as.binary.left, *r = node->as.binary.right;
     if (l->type == NODE_NUMBER && r->type == NODE_NUMBER) {
         emit_folded (bitop_eval (node->type, l->as.number.val, r->as.number.val), dest_reg);
@@ -291,6 +292,7 @@ void node_bitop (ASTNode *node, int dest_reg)
 
 void node_bnot (ASTNode *node, int dest_reg)
 {
+    if (g_int_mode) { intmode_bitop (node, dest_reg); return; }
     ASTNode *operand = node->as.unary.operand;
     if (operand->type == NODE_NUMBER) {
         emit_folded (bitop_eval (NODE_UNARY, operand->as.number.val, 0), dest_reg);

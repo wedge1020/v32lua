@@ -390,6 +390,12 @@ modification (`--opt=valeur` fonctionne aussi) :
   upvalue (compilations de développement).
   `--gc-stress` : avec `--gc marksweep`, collecte avant chaque allocation
   (pour tester le ramasse-miettes ; très lent).
+* `--int` : mode entier -- les nombres sont des entiers de 32 bits et un
+  flottant n'existe que là où le programme le demande (`1.5`, `float(x)`,
+  `math.sin(x)`, ...) ; `/` divise les entiers comme en C. API native de
+  Vircon32 seulement (les programmes PICO-8 et TIC-80 sont refusés).
+  `--float` (par défaut) annule une indication `--#int`. Le mode flottant
+  est inchangé (voir [doc/USAGE.fr.md](doc/USAGE.fr.md#8-mode-entier---int)).
 * `--xml-preserve-paths` : conserve dans le XML de la cartouche les chemins
   de `--#texture` / `--#sound` tels qu'écrits, et écrit le XML dans le
   dossier du projet (à côté du fichier source, ou dans son parent si la source
@@ -558,6 +564,7 @@ Indices pris en charge :
 | `--#bezel off` \| `on` \| `"art.png"` | PICO-8 : les panneaux latéraux à côté de l'écran 128×128 — aucun, les images intégrées, ou les vôtres (voir [doc/PICO8.md](doc/PICO8.md#side-panels)). |
 | `--#fast-circles` | TIC-80/PICO-8 : les cercles pleins de rayon supérieur à 31 sont dessinés comme un seul disque mis à l'échelle (plus rapide, bords légèrement différents). |
 | `--#gc none` / `arena` / `marksweep`, `--#gc-check` | Comme `--gc` et `--gc-check` : gestion du tas avec arènes explicites (`arena.mark()` / `arena.release(m)`) ou avec un ramasse-miettes à marquage et balayage (`collectgarbage()`) ; voir [doc/USAGE.fr.md](doc/USAGE.fr.md#7-gestion-du-tas---gc). |
+| `--#int` | Comme `--int` : nombres entiers, flottants seulement là où ils sont demandés (voir [doc/USAGE.fr.md](doc/USAGE.fr.md#8-mode-entier---int)). |
 | `--#allow-float-as-clearcolor` | Comme l'option de la ligne de commande. |
 | `--#keyboard 0`–`3` | Port de manette d'un clavier v32kbd (adaptateur v32io ou émulateur modifié nécessaire, voir [Clavier et souris](#clavier-et-souris-v32io)), pour `key()`/`keyp()`/`kbd.*` (2 par défaut ; voir [doc/API.fr.md](doc/API.fr.md#clavier--key--keyp--kbd)). |
 | `--#mouse 0`–`3` | Port de manette d'une souris v32mouse (adaptateur v32io ou émulateur modifié nécessaire, voir [Clavier et souris](#clavier-et-souris-v32io)), pour `mouse()`/`mouse.*` et `stat(32..34)` de PICO-8 (3 par défaut ; voir [doc/API.fr.md](doc/API.fr.md#souris--mouse--mouse)). |
@@ -810,6 +817,9 @@ pointeurs de fonction) des **objets de tas (heap) RAM** dynamiques
 | **Fonction** | `0x7F800000` | Adresse de code en ROM, ou (avec le bit 21 à 1) un enregistrement de fermeture en RAM. |
 | **Table** | `0xFF800000` | Adresses mémoire de tas encapsulées (bit 31=1, bit 22=0). |
 | **Nombre** | Flottant IEEE 754 | Valeurs en virgule flottante natives de Vircon32, non encapsulées, pour les calculs directs. |
+
+Avec `--int`, les nombres sont des entiers simples et les étiquettes passent
+à `0x7F000000`-`0x7FFFFFFF` (voir [doc/NaN_boxing.md](doc/NaN_boxing.md#integer-mode---int)).
 
 **Intrinsèques Matériels et Mappage E/S**
 

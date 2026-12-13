@@ -96,6 +96,27 @@ static void eval_pair (ASTNode *left, ASTNode *right, int *lr, int *rr)
 
 static void compare_jump (ASTNode *node, bool when_true, const char *label)
 {
+    // --int: a comparison with a float operand is done in float, by the
+    // float-mode code below, on the operands as floats (intmode.c)
+    if (g_int_mode && intmode_compare_is_float (node))
+    {
+        ASTNode *l = node->as.binary.left, *r = node->as.binary.right;
+        node->as.binary.left  = intmode_wrap (l);
+        node->as.binary.right = intmode_wrap (r);
+        bool saved = intmode_emu_begin ();
+        compare_jump (node, when_true, label);
+        intmode_emu_end (saved);
+        intmode_unwrap (node->as.binary.left);
+        intmode_unwrap (node->as.binary.right);
+        node->as.binary.left  = l;
+        node->as.binary.right = r;
+        return;
+    }
+    // --int: the string test of the integer layout (tag & 0xFF400000 is
+    // 0x7F400000 for a ROM or RAM string, nil and the booleans)
+    const char *str_mask = g_int_mode ? "0xFF400000" : "0x7FC00000";
+    const char *str_tag  = g_int_mode ? "0x7F400000" : "0x7FC00000";
+
     Operator  op    = node->as.binary.operator;
     ASTNode  *left  = node->as.binary.left;
     ASTNode  *right = node->as.binary.right;
@@ -131,6 +152,23 @@ static void compare_jump (ASTNode *node, bool when_true, const char *label)
             mark_register_live (r, 2);
             generate_asm (other, r);
             ensure_in_register (r);
+            if (g_int_mode)
+            {
+                // --int: an integer literal: the same bits or not
+                char imm[64];
+                emit_asm ("MOV  R0, R%d\n", r);
+                if (num->as.number.is_float) {
+                    // 3 == 3.0 is true but no integer equals 3.5
+                    double v = num->as.number.val;
+                    if (v != (double) (int32_t) v) { emit_asm ("MOV  R0, 0 ; never equal\n"); goto num_jump; }
+                }
+                snprintf (imm, sizeof imm, "%d", (int32_t) num->as.number.val);
+                emit_asm ("IEQ  R0, %s\n", imm);
+            num_jump:
+                emit_asm ("%s   R0, %s\n", jump_on_equal ? "JT" : "JF", label);
+                unlock_register (r);
+                return;
+            }
             float f = (float) num->as.number.val;
             uint32_t bits; memcpy (&bits, &f, 4);
             // (the constant goes through MOV: the assembler would convert
@@ -187,8 +225,8 @@ static void compare_jump (ASTNode *node, bool when_true, const char *label)
             emit_asm ("OR   R%d, BOXED_ROMSTRING\n", sr);
             emit_asm ("%s:\n", maybe);
             emit_asm ("MOV  R0, R%d\n", r);
-            emit_asm ("AND  R0, 0x7FC00000\n");
-            emit_asm ("IEQ  R0, 0x7FC00000\n");
+            emit_asm ("AND  R0, %s\n", str_mask);
+            emit_asm ("IEQ  R0, %s\n", str_tag);
             emit_asm ("JF   R0, %s ; not a string\n", on_ne);
             emit_asm ("PUSH R%d\n", r);
             emit_asm ("PUSH R%d\n", sr);
@@ -218,21 +256,29 @@ static void compare_jump (ASTNode *node, bool when_true, const char *label)
         emit_asm ("AND  R0, NAN_VALUE\n");
         emit_asm ("IEQ  R0, NAN_VALUE\n");
         emit_asm ("JT   R0, %s ; left is boxed\n", boxed);
+        if (g_int_mode)
+        {
+            // --int: two numbers are equal when their bits are
+            emit_asm ("JMP  %s ; left is a number: different bits, different\n", on_ne);
+        }
+        else
+        {
         emit_asm ("MOV  R0, R%d ; left is a number: numeric compare (-0 == 0; boxed right is a NaN)\n", lr);
         emit_asm ("FEQ  R0, R%d\n", rr);
         emit_asm ("JT   R0, %s\n", on_eq);
         emit_asm ("JMP  %s\n", on_ne);
+        }
         emit_asm ("%s:\n", boxed);
         // Different bits, left boxed: only two strings can still be equal
         // (same text at different addresses). nil/booleans share the string
         // tag; __builtin_eq sorts those out.
         emit_asm ("MOV  R0, R%d\n", lr);
-        emit_asm ("AND  R0, 0x7FC00000\n");
-        emit_asm ("IEQ  R0, 0x7FC00000\n");
+        emit_asm ("AND  R0, %s\n", str_mask);
+        emit_asm ("IEQ  R0, %s\n", str_tag);
         emit_asm ("JF   R0, %s ; left is a table/function: identity only\n", on_ne);
         emit_asm ("MOV  R0, R%d\n", rr);
-        emit_asm ("AND  R0, 0x7FC00000\n");
-        emit_asm ("IEQ  R0, 0x7FC00000\n");
+        emit_asm ("AND  R0, %s\n", str_mask);
+        emit_asm ("IEQ  R0, %s\n", str_tag);
         emit_asm ("JF   R0, %s ; right is not a string\n", on_ne);
         emit_asm ("PUSH R%d\n", lr);
         emit_asm ("PUSH R%d\n", rr);
@@ -254,6 +300,8 @@ static void compare_jump (ASTNode *node, bool when_true, const char *label)
     fresh_label (done, sizeof done, "cmp_done");
     const char *jmp = when_true ? "JT" : "JF";
     const char *fop = (op == OP_LT) ? "FLT" : (op == OP_LE) ? "FLE" : (op == OP_GT) ? "FGT" : "FGE";
+    if (g_int_mode)     // --int: integers
+        fop = (op == OP_LT) ? "ILT" : (op == OP_LE) ? "ILE" : (op == OP_GT) ? "IGT" : "IGE";
 
     if (left->type != NODE_NUMBER)
     {

@@ -30,6 +30,7 @@ v32lua \- compile a subset of Lua to Vircon32 assembly and cartridge XML
 .RB [ \-\-gc
 .IR mode ]
 .RB [ \-\-gc\-check ]
+.RB [ \-\-int | \-\-float ]
 .RB [ \-\-allow\-float\-as\-clearcolor ]
 .RB [ \-\-xml\-preserve\-paths ]
 .RB [ \-\-keyboard
@@ -321,6 +322,23 @@ With
 .BR "\-\-gc marksweep" ,
 collect before every allocation: very slow, for testing the collector.
 Ignored with a warning in other modes.
+.TP
+.B \-\-int
+Integer mode: numbers are 32\-bit integers and a float exists only where the
+program asks for one (a float literal,
+.BR float() ,
+.BR math.sin ,
+\&...); integer
+.B /
+truncates toward zero, as in C. Native Vircon32 API only: PICO\-8 and TIC\-80
+programs are refused. Same as the
+.B \-\-#int
+hint. Float mode is unchanged.
+.TP
+.B \-\-float
+Float mode, the default; overrides a
+.B \-\-#int
+hint.
 .TP
 .B \-\-allow\-float\-as\-clearcolor
 A Lua number given to

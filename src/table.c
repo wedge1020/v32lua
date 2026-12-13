@@ -65,7 +65,7 @@ void emit_table_unpack_resolve_bounds(ASTNode *call_node, char *t_name, char *i_
         generate_asm(arg_i, reg);
         ensure_in_register(reg);
     } else {
-        emit_asm("    MOV R%d, 1.0 ; default i = 1\n", reg);
+        emit_asm(g_int_mode ? "    MOV R%d, 1 ; default i = 1\n" : "    MOV R%d, 1.0 ; default i = 1\n", reg);
     }
     emit_store_variable(i_name, reg);
     unlock_register(reg);
@@ -95,7 +95,7 @@ void emit_table_unpack_fetch_element(const char *t_name, const char *i_name, con
     int idx_reg = allocate_register();
     emit_load_variable(i_name, idx_reg);
     if (k > 0) {
-        emit_asm("    FADD R%d, %d.0 ; index = i + %d\n", idx_reg, k, k);
+        emit_asm(g_int_mode ? "    IADD R%d, %d ; index = i + %d\n" : "    FADD R%d, %d.0 ; index = i + %d\n", idx_reg, k, k);
     }
 
     int j_reg = allocate_register();
@@ -106,7 +106,7 @@ void emit_table_unpack_fetch_element(const char *t_name, const char *i_name, con
     snprintf(nil_label,  sizeof(nil_label),  "__unpack_nil_%d",  label_id);
     snprintf(done_label, sizeof(done_label), "__unpack_done_%d", label_id);
 
-    emit_asm("    FGT R%d, R%d ; index > j?\n", idx_reg, j_reg);
+    emit_asm(g_int_mode ? "    IGT R%d, R%d ; index > j?\n" : "    FGT R%d, R%d ; index > j?\n", idx_reg, j_reg);
     emit_asm("    JT  R%d, %s\n", idx_reg, nil_label);
 
     int t_reg = allocate_register();
@@ -114,7 +114,7 @@ void emit_table_unpack_fetch_element(const char *t_name, const char *i_name, con
     int fetch_idx_reg = allocate_register();
     emit_load_variable(i_name, fetch_idx_reg);
     if (k > 0) {
-        emit_asm("    FADD R%d, %d.0\n", fetch_idx_reg, k);
+        emit_asm(g_int_mode ? "    IADD R%d, %d\n" : "    FADD R%d, %d.0\n", fetch_idx_reg, k);
     }
     emit_asm("    PUSH R%d ; table\n", t_reg);
     emit_asm("    PUSH R%d ; index\n", fetch_idx_reg);

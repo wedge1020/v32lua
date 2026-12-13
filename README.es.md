@@ -387,6 +387,12 @@ código fuente, así que un cartucho de PICO-8 o TIC-80 compila sin editarlo
   (compilaciones de desarrollo).
   `--gc-stress`: con `--gc marksweep`, recolecta antes de cada reserva (para
   probar el recolector; muy lento).
+* `--int`: modo entero -- los números son enteros de 32 bits y un float
+  solo existe donde el programa lo pide (`1.5`, `float(x)`, `math.sin(x)`,
+  ...); `/` divide enteros como en C. Solo la API nativa de Vircon32 (los
+  programas PICO-8 y TIC-80 se rechazan). `--float` (el valor por defecto)
+  anula una pista `--#int`. El modo float no cambia (ver
+  [doc/USAGE.es.md](doc/USAGE.es.md#8-modo-entero---int)).
 * `--xml-preserve-paths`: conserva en el XML del cartucho las rutas de
   `--#texture` / `--#sound` tal como se escribieron, y escribe el XML en la
   carpeta del proyecto (junto al archivo fuente, o en su directorio padre si el
@@ -551,6 +557,7 @@ Pistas soportadas:
 | `--#bezel off` \| `on` \| `"arte.png"` | PICO-8: los paneles laterales junto a la pantalla de 128×128 — ninguno, el arte integrado o el tuyo propio (ver [doc/PICO8.md](doc/PICO8.md#side-panels)). |
 | `--#fast-circles` | TIC-80/PICO-8: los círculos rellenos de radio mayor que 31 se dibujan como un único disco escalado (más rápido, los bordes difieren ligeramente). |
 | `--#gc none` / `arena` / `marksweep`, `--#gc-check` | Igual que `--gc` y `--gc-check`: gestión del montón con arenas explícitas (`arena.mark()` / `arena.release(m)`) o con un recolector de marcado y barrido (`collectgarbage()`); consulta [doc/USAGE.es.md](doc/USAGE.es.md#7-gestión-del-montón---gc). |
+| `--#int` | Igual que `--int`: números enteros, floats solo donde se piden (ver [doc/USAGE.es.md](doc/USAGE.es.md#8-modo-entero---int)). |
 | `--#allow-float-as-clearcolor` | Igual que la opción de la línea de órdenes. |
 | `--#keyboard 0`–`3` | Puerto de mando de un teclado v32kbd (requiere un adaptador v32io o el emulador modificado, ver [Teclado y ratón](#teclado-y-ratón-v32io)), para `key()`/`keyp()`/`kbd.*` (2 por defecto; ver [doc/API.es.md](doc/API.es.md#teclado-key--keyp--kbd)). |
 | `--#mouse 0`–`3` | Puerto de mando de un ratón v32mouse (requiere un adaptador v32io o el emulador modificado, ver [Teclado y ratón](#teclado-y-ratón-v32io)), para `mouse()`/`mouse.*` y `stat(32..34)` de PICO-8 (3 por defecto; ver [doc/API.es.md](doc/API.es.md#ratón-mouse--mouse)). |
@@ -797,6 +804,9 @@ RAM** dinámicos (tablas):
 | **Función** | `0x7F800000` | Dirección de código en ROM, o (con el bit 21 activo) un registro de clausura en RAM. |
 | **Tabla** | `0xFF800000` | Direcciones de memoria del montículo empaquetadas (Bit 31=1, Bit 22=0). |
 | **Número** | Flotante IEEE 754 | Valores de punto flotante nativos de Vircon32 sin empaquetar, para matemática directa. |
+
+Con `--int` los números son enteros simples y las etiquetas pasan a
+`0x7F000000`-`0x7FFFFFFF` (ver [doc/NaN_boxing.md](doc/NaN_boxing.md#integer-mode---int)).
 
 **Intrínsecos de Hardware y Mapeo de E/S**
 

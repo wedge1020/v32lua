@@ -30,6 +30,7 @@ v32lua \- compile un sous-ensemble de Lua en assembleur Vircon32 et en XML de ca
 .RB [ \-\-gc
 .IR mode ]
 .RB [ \-\-gc\-check ]
+.RB [ \-\-int | \-\-float ]
 .RB [ \-\-allow\-float\-as\-clearcolor ]
 .RB [ \-\-xml\-preserve\-paths ]
 .RB [ \-\-keyboard
@@ -324,6 +325,22 @@ Avec
 .BR "\-\-gc marksweep" ,
 collecte avant chaque allocation : très lent, pour tester le ramasse-miettes.
 Ignoré avec un avertissement dans les autres modes.
+.TP
+.B \-\-int
+Mode entier : les nombres sont des entiers de 32 bits et un flottant n'existe
+que là où le programme le demande (un littéral flottant,
+.BR float() ,
+.BR math.sin ,
+\&...) ; la
+.B /
+entière tronque vers zéro, comme en C. API native de Vircon32 seulement : les
+programmes PICO\-8 et TIC\-80 sont refusés. Comme l'indication
+.BR \-\-#int .
+Le mode flottant est inchangé.
+.TP
+.B \-\-float
+Mode flottant, par défaut ; annule une indication
+.BR \-\-#int .
 .TP
 .B \-\-allow\-float\-as\-clearcolor
 Un nombre Lua donné à

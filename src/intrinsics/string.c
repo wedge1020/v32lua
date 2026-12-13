@@ -1,4 +1,6 @@
 #include "v32lua.h"
+#include "intmode.h"
+#include <limits.h>
 
 // ============================================================================
 // Shared argument pusher for the string runtime routines, which all take
@@ -100,6 +102,11 @@ bool emit_tostring_intrinsic(ASTNode *node, int dest_reg) {
 
     // Evaluate argument into a pinned register
     int arg_reg = allocate_pinned_register();
+    if (intmode_tostring_arg(arg, arg_reg)) {       // --int: a float (intmode.c)
+        if (dest_reg != 0) emit_asm("    MOV R%d, R%d\n", dest_reg, arg_reg);
+        unlock_pinned_register(arg_reg);
+        return true;
+    }
     generate_asm(arg, arg_reg);
 
     // Push argument onto stack for __builtin_tostring
@@ -133,7 +140,20 @@ bool emit_string_format_intrinsic(ASTNode *node, int dest_reg) {
     emit_asm("    ;; --- Intrinsic: string.format(format, ...) ---\n");
 
     int fmt_reg = allocate_pinned_register();
-    generate_asm(arg, fmt_reg);
+    // --int: a float argument of %f/%e/%g/%s is made text here and its
+    // specifier becomes %s (intmode_format_rewrite)
+    int fprec[64];
+    char *newfmt = NULL;
+    if (g_int_mode && arg->type == NODE_STRING)
+        newfmt = intmode_format_rewrite(arg->as.string_val.value, arg->next, fprec, 64);
+    if (newfmt != NULL) {
+        char *old = arg->as.string_val.value;
+        arg->as.string_val.value = newfmt;
+        generate_asm(arg, fmt_reg);
+        arg->as.string_val.value = old;
+    } else {
+        generate_asm(arg, fmt_reg);
+    }
     emit_asm("PUSH R%d             ; Arg 1: Format string\n", fmt_reg);
 
     // Push format arguments (left-to-right evaluation, matching Lua semantics)
@@ -141,6 +161,9 @@ bool emit_string_format_intrinsic(ASTNode *node, int dest_reg) {
     int arg_count = 0;
     while (arg) {
         int arg_reg = allocate_pinned_register();
+        if (newfmt != NULL && arg_count < 64 && fprec[arg_count] != INT_MIN)
+            intmode_float_text(arg, fprec[arg_count], arg_reg);
+        else
         generate_asm(arg, arg_reg);
         emit_asm("PUSH R%d             ; Format arg %d\n", arg_reg, arg_count + 1);
         unlock_pinned_register(arg_reg);

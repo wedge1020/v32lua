@@ -461,6 +461,13 @@ int try_emit_call_intrinsic(ASTNode *node, int dest_reg) {
         }
     }
 
+    // --int: float(), int(), asfloat(), asint() and the math functions that
+    // work differently on integers (intmode.c)
+    if (g_int_mode || g_intmode_floatemu) {
+        int handled = intmode_call_intrinsic (node, func_name, dest_reg);
+        if (handled) return handled;
+    }
+
     // =========================================================================
     // IOPorts Method Validation (e.g., ioports.gpu.clear())
     // =========================================================================
@@ -570,7 +577,7 @@ int try_emit_call_intrinsic(ASTNode *node, int dest_reg) {
         if (dest_reg != 0) {
             emit_asm("IN R%d, %s ; %s()\n", dest_reg,
                      func_name[7] == 'f' ? "TIM_FrameCounter" : "TIM_CycleCounter", func_name);
-            emit_asm("CIF R%d\n", dest_reg);
+            if (!g_int_mode) emit_asm("CIF R%d\n", dest_reg);
         }
         return 1;
     }
@@ -1648,7 +1655,7 @@ int  try_emit_table_set_intrinsic (ASTNode *table_expr, ASTNode *key_expr, ASTNo
             emit_asm ("MOV R%d, %d ; ioports.inp.gamepad = %g\n", reg, (int) trunc (lit), lit);
         } else {
             generate_asm (val_node, reg);
-            if (!is_raw_integer_expression (val_node)) {
+            if (!is_raw_integer_expression (val_node) && !g_int_mode) {
                 emit_asm ("CFI R%d ; Cast Lua Float to Hardware Integer\n", reg);
             }
         }
@@ -1726,9 +1733,16 @@ int  try_emit_table_set_intrinsic (ASTNode *table_expr, ASTNode *key_expr, ASTNo
             // On-demand register evaluation
             int val_reg = allocate_register();
             register_pinned[val_reg] = 1;
-            generate_asm(val_node, val_reg);
+            // --int: a float port takes the value as a float; an integer
+            // port takes the integer as it is (intmode.c)
+            bool int_float_port = g_int_mode && (ioports[i].type & IOPORT_TYPE_FLOAT) == IOPORT_TYPE_FLOAT;
+            if (int_float_port) intmode_gen_float(val_node, val_reg);
+            else generate_asm(val_node, val_reg);
 
             int needs_cast = !is_raw && (ioports[i].type & (IOPORT_TYPE_INTEGER | IOPORT_TYPE_BOOLEAN));
+            if (g_int_mode && (ioports[i].type & IOPORT_TYPE_INTEGER) == IOPORT_TYPE_INTEGER) {
+                needs_cast = 0;
+            }
             int out_reg = val_reg;
 
             if (needs_cast) {
@@ -1857,6 +1871,8 @@ int  try_emit_table_get_intrinsic (ASTNode *table_expr, ASTNode *key_expr, int d
     if (strcmp (base_path, "math") == 0) {
         const char *key = key_expr->as.string_val.value;
 
+        if (intmode_math_constant (key, dest_reg)) return 1;   // --int (intmode.c)
+
         if (strcmp (key, "pi") == 0 || strcmp (key, "e") == 0 || strcmp (key, "huge") == 0) {
             runtime_req.needs_math = true;
 
@@ -1891,6 +1907,14 @@ int  try_emit_table_get_intrinsic (ASTNode *table_expr, ASTNode *key_expr, int d
         else if (strcmp (key, "acos")   == 0) label = "__builtin_acos";
         else if (strcmp (key, "log10")  == 0) label = "__builtin_log10";
 
+        // --int: a call through a value passes and returns integers, so the
+        // float routines are reached through integer wrappers (math.s)
+        if (label != NULL && g_int_mode && strcmp (key, "random") != 0) {
+            static char intlabel[32];
+            if (strcmp (key, "ceil") == 0) snprintf (intlabel, sizeof intlabel, "__intfn_floor");
+            else snprintf (intlabel, sizeof intlabel, "__intfn_%s", key);
+            label = intlabel;
+        }
         if (label != NULL) {
             runtime_req.needs_math = true;
 
@@ -1940,13 +1964,14 @@ int  try_emit_table_get_intrinsic (ASTNode *table_expr, ASTNode *key_expr, int d
                 // not the port: the emulator returns garbage for it (v32io.s)
                 emit_asm("    ;; --- Intrinsic: selected gamepad, as last set (V32IO_GAMEPAD) ---\n");
                 emit_asm("    MOV R%d, [V32IO_GAMEPAD]\n", dest_reg);
-                emit_asm("    CIF R%d\n", dest_reg);
+                if (!g_int_mode) emit_asm("    CIF R%d\n", dest_reg);
             }
             else if (dest_reg != 0) {
                 if ((ioports[i].type & IOPORT_TYPE_INTEGER) == IOPORT_TYPE_INTEGER) {
                     emit_asm("    ;; --- Intrinsic: Read Hardware Integer (%s) ---\n", full_path);
                     emit_asm("    IN R%d, %s\n", dest_reg, ioports[i].asm_port);
-                    emit_asm("    CIF R%d ; Cast hardware int to Lua float\n", dest_reg);
+                    if (!g_int_mode)   // --int: the integer as it is
+                        emit_asm("    CIF R%d ; Cast hardware int to Lua float\n", dest_reg);
                 }
                 else if ((ioports[i].type & IOPORT_TYPE_BOOLEAN) == IOPORT_TYPE_BOOLEAN) {
                     // Produce a real Lua boolean, not the float 0.0/1.0 that
@@ -1978,6 +2003,8 @@ int  try_emit_table_get_intrinsic (ASTNode *table_expr, ASTNode *key_expr, int d
                 else {
                     emit_asm("    ;; --- Intrinsic: Read Hardware Float (%s) ---\n", full_path);
                     emit_asm("    IN R%d, %s\n", dest_reg, ioports[i].asm_port);
+                    if (g_int_mode)    // --int: truncated where an integer is wanted
+                        emit_asm("    CFI R%d ; float port -> integer\n", dest_reg);
                 }
             }
             return 1;

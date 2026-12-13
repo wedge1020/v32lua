@@ -237,7 +237,7 @@ bool emit_vircon32_memcard_write (ASTNode *val_node, ASTNode *pos_node, int dest
     int addr_reg = allocate_register();
     register_pinned[addr_reg] = 1;
     generate_asm(pos_node, addr_reg);
-    emit_asm("CFI  R%d ; Lua float position -> hardware integer", addr_reg);
+    if (!g_int_mode) emit_asm("CFI  R%d ; Lua float position -> hardware integer", addr_reg);
     emit_asm("IADD R%d, VIRCON32_MEMCARD_DATA_BASE", addr_reg);
 
     emit_vircon32_memcard_clamp_addr(addr_reg);
@@ -300,7 +300,7 @@ bool emit_vircon32_memcard_read (ASTNode *pos_node, int dest_reg, int line_numbe
 
     int addr_reg = allocate_register();
     generate_asm(pos_node, addr_reg);
-    emit_asm("CFI  R%d ; Lua float position -> hardware integer", addr_reg);
+    if (!g_int_mode) emit_asm("CFI  R%d ; Lua float position -> hardware integer", addr_reg);
     emit_asm("IADD R%d, VIRCON32_MEMCARD_DATA_BASE", addr_reg);
 
     emit_vircon32_memcard_clamp_addr(addr_reg);

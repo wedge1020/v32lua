@@ -50,7 +50,7 @@ __arena_mark:
     IADD R1, 1
     MOV  [ARENA_DEPTH], R1
     MOV  [ARENA_FLOOR], R0       ; the innermost arena starts here
-    CIF  R0                      ; word address -> number (exact: < 2^22)
+    CIF  R0                      ; word address -> number (exact: < 2^22) ;#i
     RET
 
 __arena_err_depth:
@@ -70,7 +70,7 @@ __arena_release:
     AND  R1, NAN_VALUE
     IEQ  R1, NAN_VALUE           ; boxed (not a number)?
     JT   R1, __arena_err_mark
-    CFI  R0                      ; R0 = the heap address it stands for
+    CFI  R0                      ; R0 = the heap address it stands for ;#i
 
     ;; Find it among the open marks, innermost first
     MOV  R1, [ARENA_DEPTH]
@@ -128,7 +128,7 @@ __arena_err_mark:
 __arena_used:
     MOV  R0, [HEAP_POINTER]
     ISUB R0, HEAP_START
-    CIF  R0
+    CIF  R0 ;#i
     RET
 
 ;#if GC_CHECK

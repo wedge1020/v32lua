@@ -190,6 +190,42 @@ indicate the Lua `nil`, `false`, or `true` values.
 
 ---
 
+## Integer mode (`--int`)
+
+With `--int` (see [USAGE.md](USAGE.md#8-integer-mode---int)) a number is a
+plain 32-bit integer, so the tags can no longer hide in the NaN space.
+They move to the top of the positive integers instead, the 16M words
+`0x7F000000` to `0x7FFFFFFF`, and the integers stop at
+`math.maxinteger` = `0x7EFFFFFF`:
+
+| Type                 | Tag Mask     | Payload Meaning | Description                  |
+| -------------------- | ------------ | --------------- | ---------------------------- |
+| **Integer**          | none         | the number      | -2147483648 .. 2130706431    |
+| **Function Pointer** | `0x7F000000` | ROM code offset | function addresses in ROM    |
+| **ROM String**       | `0x7F400000` | ROM offset      | string data in CART ROM      |
+| **Table**            | `0x7F800000` | RAM data offset | pointer to table structures  |
+| **RAM String**       | `0x7FC00000` | RAM offset      | malloc'ed string data in RAM |
+| **Nil**              | `0x7FC00000` | `0x0`           | The canonical Lua `nil`      |
+| **False**            | `0x7FC00001` | `0x1`           | Boolean `false`              |
+| **True**             | `0x7FC00002` | `0x2`           | Boolean `true`               |
+
+The layout keeps what the runtime relies on: the type is still the word
+ANDed with `0xFFC00000` (`BOXED_DATA`), the payload is still the low 22
+bits, and boxing is still a plain `OR` -- `0x7F` contains the cartridge
+page bit `0x20000000`, so a ROM address ORed with its tag gives the same
+word as its offset would. The "is it boxed?" test becomes
+`(x & 0xFF000000) == 0x7F000000` (`BOXED_TESTMASK` against `NAN_VALUE`,
+both redefined in integer mode), and "is it a string or a primitive?" is
+`(x & 0xFF400000) == 0x7F400000`.
+
+Most of the runtime is shared by the two modes. A runtime line that only
+works on floats carries a `;#i` marker: in float mode the marker is
+dropped and the line is emitted unchanged, in integer mode the line is
+replaced by the instruction after the marker (or removed). Longer
+differences sit in `;#if INTMODE` / `;#else` / `;#endif` blocks. In float
+mode both vanish, which is why a float program compiles to the same
+assembly as before integer mode existed.
+
 ## Usage Scenarios & Runtime Mechanics
 
 ### RAM vs. ROM String Handling (bit 31)

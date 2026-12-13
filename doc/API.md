@@ -6,6 +6,11 @@ Under those modes, `spr()`/`btn()`/etc. are that console's own API instead
 (see the PICO-8 / TIC-80 compatibility docs), and the calls below are not
 available.
 
+In integer mode (`--int`, see [USAGE.md](USAGE.md#8-integer-mode---int)) the
+same calls take and give integers: ports, the memory card, date/time and
+`color()` directly, and the drawing, sound and input functions through a
+conversion at the call (exact up to 2^24).
+
 The [Quick reference](#quick-reference) below lists every intrinsic and
 every `ioports.*` port on one page; the sections after it cover each part
 in detail.

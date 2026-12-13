@@ -161,9 +161,9 @@ __unpack_date_found:
     IADD R2, 1                ; R2 = 1-based day of month
 
     ;; --- Convert all 3 results to genuine Lua numbers ---
-    CIF  R1                    ; year
-    CIF  R4                    ; month
-    CIF  R2                    ; day
+    CIF  R1                    ; year ;#i
+    CIF  R4                    ; month ;#i
+    CIF  R2                    ; day ;#i
 
     ;; --- Place into the standard multi-return registers (R0/R2/R3) ---
     ;; ORDER MATTERS: copy day out of R2 BEFORE R2 gets overwritten with
@@ -347,9 +347,9 @@ __builtin_unpack_time:
     IDIV R3, 60               ; R3 = minutes
     IMOD R2, 60                ; R2 = seconds (remainder % 60)
 
-    CIF  R1                    ; hour
-    CIF  R3                    ; minute
-    CIF  R2                    ; second
+    CIF  R1                    ; hour ;#i
+    CIF  R3                    ; minute ;#i
+    CIF  R2                    ; second ;#i
 
     ;; --- Place into the standard multi-return registers (R0/R2/R3) ---
     MOV  R0, R1                 ; return value 1: hour

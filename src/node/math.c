@@ -280,6 +280,8 @@ static bool is_static_number (ASTNode *e)
 {
     if (e == NULL) return false;
     switch (e->type) {
+        case NODE_FUNCTION_CALL:
+            return intmode_is_wrapper (e);   // --int: a float operand of float code (intmode.c)
         case NODE_NUMBER: case NODE_ADD: case NODE_SUB: case NODE_MUL:
         case NODE_DIV: case NODE_MOD: case NODE_POW: case NODE_FLOORDIV:
             return true;
@@ -351,6 +353,7 @@ void emit_for_number (int reg, ASTNode *e, const char *entry)
 
 void  node_add (ASTNode *node, int  dest_reg)
 {
+    if (g_int_mode) { intmode_binary (node, dest_reg); return; }
     generate_asm (node -> as.binary.left, dest_reg);
 
     // -------------------------------------------------------------------
@@ -395,6 +398,7 @@ void  node_add (ASTNode *node, int  dest_reg)
 
 void  node_mul (ASTNode *node, int  dest_reg)
 {
+    if (g_int_mode) { intmode_binary (node, dest_reg); return; }
     generate_asm (node -> as.binary.left, dest_reg);
 
     // See node_add() for the full rationale -- identical fix, applied
@@ -417,6 +421,7 @@ void  node_mul (ASTNode *node, int  dest_reg)
 
 void  node_sub (ASTNode *node, int  dest_reg)
 {
+    if (g_int_mode) { intmode_binary (node, dest_reg); return; }
     generate_asm (node -> as.binary.left, dest_reg);
 
     // See node_add() for the full rationale.
@@ -437,6 +442,7 @@ void  node_sub (ASTNode *node, int  dest_reg)
 
 void  node_div (ASTNode *node, int  dest_reg)
 {
+    if (g_int_mode) { intmode_binary (node, dest_reg); return; }
     generate_asm (node -> as.binary.left, dest_reg);
 
     emit_asm ("PUSH R%d ; spill left operand (protect across possible nested CALL in right operand)\n", dest_reg);
@@ -522,6 +528,7 @@ void  node_div (ASTNode *node, int  dest_reg)
 
 void  node_mod (ASTNode *node, int  dest_reg)
 {
+    if (g_int_mode) { intmode_binary (node, dest_reg); return; }
     generate_asm (node -> as.binary.left, dest_reg);
 
     // See node_add() for the full rationale.
@@ -580,6 +587,7 @@ void  node_mod (ASTNode *node, int  dest_reg)
 
 void node_floordiv (ASTNode *node, int  dest_reg)
 {
+    if (g_int_mode) { intmode_binary (node, dest_reg); return; }
     generate_asm (node -> as.binary.left, dest_reg);
 
     // See node_add() for the full rationale.
@@ -679,6 +687,7 @@ void emit_safe_pow (int x_reg, int y_reg, bool y_is_int)
 
 void node_pow (ASTNode *node, int dest_reg)
 {
+    if (g_int_mode) { intmode_binary (node, dest_reg); return; }
     generate_asm (node -> as.binary.left, dest_reg);
 
     // See node_add() for the full rationale.

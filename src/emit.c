@@ -287,6 +287,11 @@ void  emit_asm (const char *format, ...) {
     vsnprintf(raw_buf, sizeof(raw_buf), format, args);
     va_end(args);
 
+    // --int: the "is it boxed?" test of the integer layout (intmode.c)
+    if (g_int_mode || g_intmode_floatemu) {
+        intmode_rewrite_line (raw_buf, sizeof (raw_buf));
+    }
+
     // =========================================================================
     // SPECIAL HANDLING: record which function waits and which it calls, for
     // the "main() never waits" check (see emit_main_wait_status()). This is
@@ -1059,19 +1064,23 @@ int   emit_variable_map (void)
     // Program ROM page: a cartridge's code and data sit at 0x20000000, a
     // BIOS's (-b) at 0x10000000.
     fprintf (out(), "%%define  V32_CART_PAGE            %s\n", g_bios_mode ? "0x10000000" : "0x20000000");
-    fprintf (out(), "%%define  NAN_VALUE                0x7F800000\n");
-    fprintf (out(), "%%define  BOXED_CATEGORY           0x80000000 ; RAM(1), ROM(0)\n");
-    fprintf (out(), "%%define  BOXED_TYPE               0x00400000 ; TABLE/FUNCTION (0), STRING (1)\n");
-    fprintf (out(), "%%define  BOXED_DATA               0xFFC00000 ; common bitmask to indicate boxed data\n");
-    fprintf (out(), "%%define  BOXED_FUNCTION           0x7F800000 ; bitmask for boxed lua function (ROM)\n");
-    fprintf (out(), "%%define  BOXED_ROMSTRING          0x7FC00000 ; bitmank for boxed lua string literal (ROM)\n");
-    fprintf (out(), "%%define  BOXED_TABLE              0xFF800000 ; bitmask for boxed lua table (RAM)\n");
-    fprintf (out(), "%%define  BOXED_RAMSTRING          0xFFC00000 ; starting at offset 4\n");
-    fprintf (out(), "%%define  BOXED_NIL                0xFFC00000\n");
-    fprintf (out(), "%%define  BOXED_FALSE              0xFFC00001\n");
-    fprintf (out(), "%%define  BOXED_BOOLEAN            0xFFC00001\n");
-    fprintf (out(), "%%define  BOXED_TRUE               0xFFC00002\n");
-    fprintf (out(), "%%define  BOXED_TOMBSTONE          0xFFC00003 ; future feature\n");
+    if (g_int_mode) {
+        lines_printed += intmode_emit_defines (out());   // the integer layout (intmode.c)
+    } else {
+        fprintf (out(), "%%define  NAN_VALUE                0x7F800000\n");
+        fprintf (out(), "%%define  BOXED_CATEGORY           0x80000000 ; RAM(1), ROM(0)\n");
+        fprintf (out(), "%%define  BOXED_TYPE               0x00400000 ; TABLE/FUNCTION (0), STRING (1)\n");
+        fprintf (out(), "%%define  BOXED_DATA               0xFFC00000 ; common bitmask to indicate boxed data\n");
+        fprintf (out(), "%%define  BOXED_FUNCTION           0x7F800000 ; bitmask for boxed lua function (ROM)\n");
+        fprintf (out(), "%%define  BOXED_ROMSTRING          0x7FC00000 ; bitmank for boxed lua string literal (ROM)\n");
+        fprintf (out(), "%%define  BOXED_TABLE              0xFF800000 ; bitmask for boxed lua table (RAM)\n");
+        fprintf (out(), "%%define  BOXED_RAMSTRING          0xFFC00000 ; starting at offset 4\n");
+        fprintf (out(), "%%define  BOXED_NIL                0xFFC00000\n");
+        fprintf (out(), "%%define  BOXED_FALSE              0xFFC00001\n");
+        fprintf (out(), "%%define  BOXED_BOOLEAN            0xFFC00001\n");
+        fprintf (out(), "%%define  BOXED_TRUE               0xFFC00002\n");
+        fprintf (out(), "%%define  BOXED_TOMBSTONE          0xFFC00003 ; future feature\n");
+    }
     fprintf (out(), "%%define  BOXED_PAYLOAD            0x003FFFFF\n");
     fprintf (out(), "%%define  TABLE_ARRAYSIZE          0x0000FFFF\n");
     fprintf (out(), "%%define  BOXED_CLOSURE_FLAG       0x00200000\n");
@@ -1433,6 +1442,7 @@ static void emit_embedded_asm (const char *start)
         line[i] = '\0';
         if (embed_directive (line, &keep, &depth, stack)) continue;
         if (!keep) continue;
+        if (!intmode_line (line, sizeof line)) continue;
         emit_runtime_clobbers_hint (line);
         emit_asm ("%s", line);  // Preserves formatting, comments
     }

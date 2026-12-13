@@ -47,11 +47,11 @@ int emit_system_date_intrinsic(ASTNode *node, int dest_reg)
     emit_asm("    POP R2 ; month (float)\n");
     emit_asm("    POP R1 ; year (float)\n");
     emit_asm("    MOV R4, R1\n");
-    emit_asm("    CFI R4 ; year as raw int\n");
+    if (!g_int_mode) emit_asm("    CFI R4 ; year as raw int\n");
     emit_asm("    MOV R5, R2\n");
-    emit_asm("    CFI R5 ; month as raw int\n");
+    if (!g_int_mode) emit_asm("    CFI R5 ; month as raw int\n");
     emit_asm("    MOV R6, R3\n");
-    emit_asm("    CFI R6 ; day as raw int\n");
+    if (!g_int_mode) emit_asm("    CFI R6 ; day as raw int\n");
 
     // --- Step 4: re-spill the FLOATS across the upcoming CALL ---
     emit_asm("    PUSH R1 ; year (float)\n");
@@ -124,11 +124,11 @@ int emit_system_time_intrinsic(ASTNode *node, int dest_reg)
     emit_asm("    POP R2 ; minute (float)\n");
     emit_asm("    POP R1 ; hour (float)\n");
     emit_asm("    MOV R4, R1\n");
-    emit_asm("    CFI R4 ; hour as raw int\n");
+    if (!g_int_mode) emit_asm("    CFI R4 ; hour as raw int\n");
     emit_asm("    MOV R5, R2\n");
-    emit_asm("    CFI R5 ; minute as raw int\n");
+    if (!g_int_mode) emit_asm("    CFI R5 ; minute as raw int\n");
     emit_asm("    MOV R6, R3\n");
-    emit_asm("    CFI R6 ; second as raw int\n");
+    if (!g_int_mode) emit_asm("    CFI R6 ; second as raw int\n");
 
     emit_asm("    PUSH R1 ; hour (float)\n");
     emit_asm("    PUSH R2 ; minute (float)\n");

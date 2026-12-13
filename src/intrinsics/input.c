@@ -56,7 +56,7 @@ void  emit_get_gamepad_inputs_intrinsic (int  dest_reg)
     emit_asm ("IGT R%d, 0\n", bit_reg);
     emit_asm ("OR R%d, R%d\n", dest_reg, bit_reg);
     emit_asm ("    ;; --- Intrinsic: Cast to Lua Float ---\n");
-    emit_asm ("CIF R%d\n", dest_reg);
+    if (!g_int_mode) emit_asm ("CIF R%d\n", dest_reg);
     register_pinned[bit_reg] = 0;
     unlock_register (bit_reg);
 }

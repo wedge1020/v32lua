@@ -6,6 +6,12 @@ sélectionné. Sous ces modes, `spr()`/`btn()`/etc. sont à la place la propre
 API de cette console (voir la documentation de compatibilité PICO-8 /
 TIC-80), et les appels ci-dessous ne sont pas disponibles.
 
+En mode entier (`--int`, voir [USAGE.fr.md](USAGE.fr.md#8-mode-entier---int)),
+les mêmes appels prennent et rendent des entiers : les ports, la carte
+mémoire, la date/l'heure et `color()` directement, et les fonctions de
+dessin, de son et d'entrée par une conversion à l'appel (exacte jusqu'à
+2^24).
+
 L'[Aide-mémoire](#quick-reference) ci-dessous liste sur une seule page
 toutes les intrinsèques et tous les ports `ioports.*` ; les sections
 suivantes détaillent chaque partie.

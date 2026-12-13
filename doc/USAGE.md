@@ -525,3 +525,83 @@ A `used - free` that climbs frame after frame is a leak. In arena mode,
 look for a `pin=` that keeps rising (an older table growing inside the
 arena) or a `depth=` above 0 at a frame end (an arena that was never
 released). The peak tells you how much heap a level or menu needs.
+
+## 8. Integer mode (`--int`)
+
+By default every v32lua number is a 32-bit float, as in the rest of this
+manual. `--int` (or a `--#int` hint in the source; `--float` overrides the
+hint) compiles the program with **integer numbers** instead: a number is
+a 32-bit two's-complement integer, and a float exists only where the
+program asks for one. Float mode is untouched by this: without `--int`
+the compiler writes exactly the same assembly as before.
+
+```
+v32lua --int game.lua -o game.asm
+```
+
+Integer mode is for the native Vircon32 API. PICO-8 and TIC-80 programs
+need float numbers and are refused with `--int`.
+
+**Range.** Integers run from `math.mininteger` (-2147483648) to
+`math.maxinteger` (2130706431, `0x7EFFFFFF`). The words `0x7F000000` to
+`0x7FFFFFFF` hold strings, tables, functions, `nil` and booleans, so a
+number there does not read back as a number. A literal in that range gets
+a warning; arithmetic wraps on 32 bits like the CPU's `IADD`/`IMUL` and can
+land there too. `math.huge` is `math.maxinteger`. Literals are taken
+modulo 2^32: `0xFFFFFFFF` is -1, `0x80000000` is `math.mininteger`.
+
+**Where floats come from.** A value is a float when the program says so:
+
+- a float literal (`1.5`, `2.0`, `1e3`), `float(x)` or `asfloat(n)`;
+- `math.sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `sqrt`,
+  `exp`, `log`, `log10`, `pow`, `deg`, `rad`, `sinh`, `cosh`, `tanh`,
+  `ldexp`, `math.pi`, `math.e`, and `math.random()` with no argument;
+- reading a float port: `ioports.gpu.scaleX`, `scaleY`, `angle`,
+  `ioports.spu.volume`, `chanvolume`, `chanspeed`;
+- arithmetic or a comparison with a float operand (`n * 0.5`);
+- a local that is given a float (`local speed = 1.5`), and a numeric `for`
+  whose start, limit or step is a float.
+
+Everywhere else the value is an integer. A float that is stored in a
+global, a table, an integer local, a function argument or a return value
+is **truncated toward zero** (like C's `int x = 2.7;`): globals, tables,
+parameters and results always hold integers. `int(x)` truncates
+explicitly, `asint(x)` gives a float's bit pattern and `asfloat(n)` reads
+a bit pattern back as a float. `tostring`, `print`, `..` and
+`string.format`'s `%f`, `%e`, `%g` and `%s` show a float with its
+fraction (`string.format("%.2f", float(1) / 3)` is `"0.33"`; only the
+`-` flag and the width are kept for a float argument).
+
+**Arithmetic.** With two integers, `/` divides and truncates toward zero
+(`-7 / 2` is -3, as in C); `//` floors (-4) and `%` is Lua's floored
+modulo (`-7 % 3` is 2). `x / 0` and `x // 0` give `math.maxinteger`
+(`math.mininteger` for a negative `x`) and `x % 0` gives 0 instead of an
+error. `^` is an integer power (`2 ^ 10` is 1024; a negative exponent
+gives the truncated `1 / x^n`). The bitwise operators use all 32 bits and
+their results are signed (`~0` is -1). `math.floor` and `math.ceil` of an
+integer give it back, of a float round first; `math.abs`, `min`, `max`
+and `fmod` work on integers (on floats when an argument is a float);
+`math.random(n)` and `math.random(m, n)` give integers. `math.modf` and
+`math.frexp` are compile errors. `tonumber("1.5")` is 1.
+
+**Tables.** An integer key goes straight to the array part, with no
+conversion; a float key is truncated (`t[2.5]` is `t[2]`).
+
+**The Vircon32 API.** `ioports` reads and writes, the memory card,
+`system.date`/`time`, `system.frames`/`cycles` and `color()` take and give
+integers directly. The drawing, sound and input functions (`spr`, `rect`,
+`rectfill`, `btn`, `key`, `mouse`, `kbd.*`, `music.*`, `sfx.*`,
+`tilemap.*`, `ioports.gpu.clear`/`draw`/`blending`, `rgba`, ...) take
+float arguments internally: an integer argument is converted at the call
+(exact up to 2^24) and their results come back as integers.
+
+**Memory.** `--gc none`, `arena` and `marksweep` all work. The mark and
+sweep collector treats a number that happens to equal the address of a
+heap block as a reference (it is conservative), so such a block lives
+until the number changes. `collectgarbage("count")` gives whole KB.
+
+**Things to know.** `__rawasm__` code sees integers, not floats. Lua
+functions take integer parameters, so `lib/math.lua`'s C-style wrappers
+(`sin(x)` calling `math.sin(x)`) truncate a float argument; call `math.*`
+directly. A program can be checked in both modes with the test runner:
+`EXTRA_CFLAGS=--int ../run_tests.sh FILE.lua`.

@@ -24,6 +24,7 @@ typedef struct SymbolNode
                               // call of unknown count: RET_COUNT says how
                               // many values came back (node/multivalue.c)
     bool        is_boxed;     // slot holds a box pointer, not the value
+    bool        is_float;     // --int: a local declared with a float value holds float bits (intmode.c)
     bool        dbg_global;   // -g: some code reads or writes this name as a global (or it is a chunk-level `local`); the
                               // prepass also registers the targets of plain assignments to names a function declares local,
                               // and those are not globals worth a ";@var"

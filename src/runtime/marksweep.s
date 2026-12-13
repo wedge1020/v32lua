@@ -233,6 +233,25 @@ __gc_scan_block_end:
 ;; ---------------------------------------------------------------------------
 __gc_mark_value:
     MOV  R1, R0
+;#if INTMODE
+    ;; --int: a boxed value is 0x7Fxxxxxx; any other word is a number or a
+    ;; raw address, and a number that looks like a block's address keeps
+    ;; that block (conservative, as for the stack)
+    MOV  R2, R0
+    AND  R2, BOXED_TESTMASK
+    IEQ  R2, NAN_VALUE
+    JF   R2, __gc_mark_addr
+    AND  R1, BOXED_DATA
+    MOV  R2, R1
+    IEQ  R2, BOXED_TABLE
+    JT   R2, __gc_mark_value_table
+    MOV  R2, R1
+    IEQ  R2, BOXED_RAMSTRING
+    JT   R2, __gc_mark_value_string
+    MOV  R2, R1
+    IEQ  R2, BOXED_FUNCTION
+    JF   R2, __gc_mark_value_none
+;#else
     AND  R1, 0xFFC00000
     JF   R1, __gc_mark_addr      ; under 0x400000: a raw address
     MOV  R2, R1
@@ -244,6 +263,7 @@ __gc_mark_value:
     MOV  R2, R1
     IEQ  R2, 0x7F800000
     JF   R2, __gc_mark_value_none
+;#endif
     MOV  R2, R0
     AND  R2, 0x00200000          ; a closure record?
     JF   R2, __gc_mark_value_none
@@ -274,7 +294,12 @@ __gc_mark_value_none:
 ;; ---------------------------------------------------------------------------
 __gc_mark_root:
     MOV  R1, R0
+;#if INTMODE
+    AND  R1, BOXED_TESTMASK
+    IEQ  R1, NAN_VALUE           ; --int: boxed?
+;#else
     AND  R1, 0xFFC00000
+;#endif
     JT   R1, __gc_mark_value
     PUSH R0
     CALL __gc_mark_addr
@@ -292,6 +317,11 @@ __gc_mark_root_end:
 ;; at least HEAP_START + 2 and under the heap top.
 ;; ---------------------------------------------------------------------------
 __gc_mark_addr:
+;#if INTMODE
+    MOV  R1, R0                  ; --int: a negative number is no address
+    ILT  R1, 0
+    JT   R1, __gc_mark_addr_no
+;#endif
     MOV  R2, [HEAP_POINTER]
     MOV  R1, R0
     IGE  R1, R2
@@ -341,6 +371,11 @@ __gc_mark_addr_no:
 ;; past R0, mark it. R1 = 1 marked, 0 not. Clobbers R0-R5, R12.
 ;; ---------------------------------------------------------------------------
 __gc_mark_inside:
+;#if INTMODE
+    MOV  R1, R0                  ; --int: a negative number is no address
+    ILT  R1, 0
+    JT   R1, __gc_mark_inside_no
+;#endif
     MOV  R2, [HEAP_POINTER]
     MOV  R1, R0
     IGE  R1, R2
@@ -550,7 +585,7 @@ __gc_api_collect:
 
 __gc_api_step:
     CALL __gc_collect
-    MOV  R0, 0xFFC00002          ; true: a cycle finished
+    MOV  R0, 0xFFC00002          ; true: a cycle finished ;#i MOV  R0, BOXED_TRUE
     RET
 
 __gc_api_stop:
@@ -567,7 +602,7 @@ __gc_api_restart:
 __gc_api_isrunning:
     MOV  R0, [GC_STOPPED]
     IEQ  R0, 0
-    IADD R0, 0xFFC00001          ; false / true
+    IADD R0, 0xFFC00001          ; false / true ;#i IADD R0, BOXED_FALSE
     RET
 
 ;; heap in use, in KB (Lua's unit): heap words minus the free blocks
@@ -593,8 +628,8 @@ __gc_api_count_next:
     IADD R1, 1
     ISUB R2, 1
     JT   R2, __gc_api_count_bin
-    CIF  R0
-    FDIV R0, 256.0               ; words -> KB (4 bytes a word)
+    CIF  R0 ;#i
+    FDIV R0, 256.0               ; words -> KB (4 bytes a word) ;#i SHL  R0, -8
     POP  R4
     POP  R3
     POP  R2

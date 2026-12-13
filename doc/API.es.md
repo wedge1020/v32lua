@@ -7,6 +7,11 @@ en su lugar la propia API de esa consola (ver la documentación de
 compatibilidad PICO-8 / TIC-80), y las llamadas de abajo no están
 disponibles.
 
+En modo entero (`--int`, ver [USAGE.es.md](USAGE.es.md#8-modo-entero---int))
+las mismas llamadas toman y dan enteros: los puertos, la tarjeta de memoria,
+fecha/hora y `color()` directamente, y las funciones de dibujo, sonido y
+entrada con una conversión en la llamada (exacta hasta 2^24).
+
 La [Referencia rápida](#quick-reference) de abajo reúne en una sola página
 todos los intrínsecos y todos los puertos `ioports.*`; las secciones que
 la siguen explican cada parte en detalle.

@@ -135,6 +135,7 @@ typedef struct astnode {
 
         struct {
             double val;
+            bool   is_float;   // written with a point or an exponent (1.5, 2.0, 1e3): --int types it float
         } number;
 
         struct {

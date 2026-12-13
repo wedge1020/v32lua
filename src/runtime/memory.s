@@ -466,7 +466,7 @@ __oom_handler:
     ISUB SP, 1
 
     MOV  R0, [HEAP_POINTER]
-    CIF  R0                        ; word address -> float (Lua number)
+    CIF  R0                        ; word address -> float (Lua number) ;#i
     MOV  [BP-1], R0
 
     MOV  R0, 0xFF000080
@@ -549,7 +549,7 @@ __builtin_unm:
     MOV  BP, SP 
 
     MOV  R1, [BP+2]          ; R1 = Value to negate 
-    XOR  R1, 0x80000000      ; Instantly changes positive <-> negative 
+    XOR  R1, 0x80000000      ; Instantly changes positive <-> negative  ;#i ISGN R1
     MOV  R0, R1 
     
     MOV  SP, BP 
@@ -601,7 +601,7 @@ __builtin_len_check_table:
 __builtin_len_default:
     ;; --- Default: Not a string or table (number, boolean, nil, function) ---
     MOV   R0, 0                 ; Return 0 as integer
-    CIF   R0                    ; Convert to float
+    CIF   R0                    ; Convert to float ;#i
     JMP   __builtin_len_done
 
 __builtin_len_string:
@@ -649,8 +649,8 @@ __builtin_type:
 
     ;; --- Check for number (unboxed float) ---
     MOV  R1, R0
-    AND  R1, 0x7F800000      ; NaN/boxed tag mask
-    INE  R1, 0x7F800000      ; NOT equal to NaN tag → it's a number
+    AND  R1, 0x7F800000      ; NaN/boxed tag mask ;#i AND  R1, BOXED_TESTMASK
+    INE  R1, 0x7F800000      ; NOT equal to NaN tag → it's a number ;#i INE  R1, NAN_VALUE
     JT   R1, __type_number
 
     ;; --- Check for ROM string ---
@@ -662,7 +662,7 @@ __builtin_type:
     ;; --- Check for RAM string: tag 0xFFC00000 AND payload >= 4 ---
     MOV  R1, R0
     AND  R1, BOXED_DATA
-    IEQ  R1, 0xFFC00000      ; Same tag as NIL, but we already ruled out exact NIL
+    IEQ  R1, 0xFFC00000      ; Same tag as NIL, but we already ruled out exact NIL ;#i IEQ  R1, BOXED_RAMSTRING
     JF   R1, __type_check_table
     MOV  R1, R0
     AND  R1, BOXED_PAYLOAD   ; Extract lower 22 bits

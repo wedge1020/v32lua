@@ -43,6 +43,9 @@ void  node_cart_hint (ASTNode *node, int  dest_reg)
                  
         // FIX: Stage the immediate resource ID into our scratch register first,
         // then move the register's contents into the memory address!
+        if (g_int_mode)   // --int: the id as an integer
+            emit_asm ("MOV R%d, %d\n", dest_reg, node -> as.cart_hint.resource_id);
+        else
         emit_asm ("MOV R%d, %f\n", dest_reg, 
                   (float) node -> as.cart_hint.resource_id);
         emit_asm ("MOV %s, R%d\n", var_access, dest_reg);

@@ -31,6 +31,7 @@
 #include "v32kbd.h"
 #include "v32mouse.h"
 #include "gc.h"
+#include "intmode.h"
 
 // ----------------------------------------------------------------------------
 // Windows (MinGW) portability

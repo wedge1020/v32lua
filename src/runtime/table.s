@@ -21,12 +21,12 @@
 __table_key_streq:
     PUSH R0
     MOV  R0, R2
-    AND  R0, 0x7FC00000
-    IEQ  R0, 0x7FC00000          ; search key string-tagged (ROM or RAM)?
+    AND  R0, 0x7FC00000 ;#i AND  R0, 0xFF400000
+    IEQ  R0, 0x7FC00000          ; search key string-tagged (ROM or RAM)? ;#i IEQ  R0, 0x7F400000
     JF   R0, __table_key_streq_no
     MOV  R0, R4
-    AND  R0, 0x7FC00000
-    IEQ  R0, 0x7FC00000          ; stored key string-tagged?
+    AND  R0, 0x7FC00000 ;#i AND  R0, 0xFF400000
+    IEQ  R0, 0x7FC00000          ; stored key string-tagged? ;#i IEQ  R0, 0x7F400000
     JF   R0, __table_key_streq_no
     ;; nil/false/true share the RAM-string tag with payload < 4
     MOV  R0, R2
@@ -160,9 +160,9 @@ __builtin_table_get:
     IEQ  R3, NAN_VALUE       ; boxed (not a number)?
     JT   R3, __builtin_table_get_hash
     MOV  R3, R2
-    CFI  R3                  ; R3 = (int) key
+    CFI  R3                  ; R3 = (int) key ;#i
     MOV  R4, R3
-    CIF  R4
+    CIF  R4 ;#i
     INE  R4, R2              ; fractional?
     JT   R4, __builtin_table_get_hash_num
     MOV  R4, R3
@@ -185,7 +185,7 @@ __builtin_table_get:
 __builtin_table_get_hash_num:
     ;; -0 and 0 are the same key
     MOV  R4, R2
-    IEQ  R4, 0x80000000
+    IEQ  R4, 0x80000000 ;#i MOV  R4, 0
     JF   R4, __builtin_table_get_numhash
     MOV  R2, 0
 ;; A number key in the hash part (0, negative, fractional, beyond the array,
@@ -424,7 +424,7 @@ __table_rawget_int_slow:
     OR   R0, BOXED_TABLE
     PUSH R0
     MOV  R0, R3
-    CIF  R0
+    CIF  R0 ;#i
     PUSH R0
     CALL __builtin_table_get
     IADD SP, 2
@@ -462,8 +462,8 @@ __table_hash:
     PUSH R1
     PUSH R2
     MOV  R1, R0
-    AND  R1, 0x7FC00000
-    IEQ  R1, 0x7FC00000      ; string-tagged (or nil/false/true)?
+    AND  R1, 0x7FC00000 ;#i AND  R1, 0xFF400000
+    IEQ  R1, 0x7FC00000      ; string-tagged (or nil/false/true)? ;#i IEQ  R1, 0x7F400000
     JF   R1, __table_hash_scalar
     MOV  R1, R0
     AND  R1, BOXED_PAYLOAD
@@ -742,9 +742,9 @@ __table_border_follow:
     IEQ  R4, NAN_VALUE
     JT   R4, __table_border_follow_out   ; not a number key
     MOV  R4, R2
-    CFI  R4
+    CFI  R4 ;#i
     MOV  R5, R4
-    CIF  R5
+    CIF  R5 ;#i
     INE  R5, R2
     JT   R5, __table_border_follow_out   ; fractional
     MOV  R5, [R1+1]
@@ -756,7 +756,7 @@ __table_border_follow_loop:
     MOV  [R1+1], R4                      ; border = this key
     IADD R4, 1
     MOV  R2, R4
-    CIF  R2
+    CIF  R2 ;#i
     MOV  R6, [R1+3]
     MOV  R5, R6
     CALL __table_hash_find               ; R0 = slot or 0
@@ -877,7 +877,7 @@ __table_array_grow_migrate:
     PUSH R5
     MOV  R2, R3
     IADD R2, 1
-    CIF  R2                  ; key as a Lua number
+    CIF  R2                  ; key as a Lua number ;#i
     MOV  R5, R8
     CALL __table_hash_find
     MOV  R7, R0
@@ -958,9 +958,9 @@ __builtin_table_set_raw:
     IEQ  R4, NAN_VALUE
     JT   R4, __builtin_table_set_hash
     MOV  R4, R2
-    CFI  R4                  ; R4 = (int) key
+    CFI  R4                  ; R4 = (int) key ;#i
     MOV  R5, R4
-    CIF  R5
+    CIF  R5 ;#i
     INE  R5, R2
     JT   R5, __builtin_table_set_hash_num
     MOV  R5, R4
@@ -1035,7 +1035,7 @@ __builtin_table_set_extend_hash:
     PUSH R5
     MOV  R2, R4
     IADD R2, 1
-    CIF  R2
+    CIF  R2 ;#i
     MOV  R5, R6
     CALL __table_hash_find
     POP  R5
@@ -1068,7 +1068,7 @@ __builtin_table_set_array_nil:
 
 __builtin_table_set_hash_num:
     MOV  R4, R2
-    IEQ  R4, 0x80000000      ; -0 is the same key as 0
+    IEQ  R4, 0x80000000      ; -0 is the same key as 0 ;#i MOV  R4, 0
     JF   R4, __builtin_table_set_hash
     MOV  R2, 0
 __builtin_table_set_hash:
@@ -1407,7 +1407,7 @@ __builtin_table_insert:
 
     ;; Position given: convert boxed float -> raw integer.
     MOV  R7, R2
-    CFI  R7                  ; R7 = integer position (may be negative)
+    CFI  R7                  ; R7 = integer position (may be negative) ;#i
 
     MOV  R4, R7
     ILT  R4, 0                ; negative position?
@@ -1453,7 +1453,7 @@ __insert_shift_loop:
 
     ;; --- fetch t[cursor] ---
     MOV  R4, R8
-    CIF  R4                    ; R4 = boxed float source key
+    CIF  R4                    ; R4 = boxed float source key ;#i
     PUSH R1                    ; table pointer
     PUSH R4                    ; key = cursor
     CALL __builtin_table_get
@@ -1463,7 +1463,7 @@ __insert_shift_loop:
     ;; --- store into t[cursor + 1] ---
     MOV  R6, R8
     IADD R6, 1
-    CIF  R6                    ; R6 = boxed float destination key
+    CIF  R6                    ; R6 = boxed float destination key ;#i
 
     PUSH R1                    ; table pointer
     PUSH R6                    ; key = cursor + 1
@@ -1477,7 +1477,7 @@ __insert_shift_loop:
 __insert_store_value:
     ;; --- Store the new value at the resolved position ---
     MOV  R4, R7
-    CIF  R4                    ; R4 = boxed float position key
+    CIF  R4                    ; R4 = boxed float position key ;#i
 
     PUSH R1                    ; table pointer
     PUSH R4                    ; key = position
@@ -1520,14 +1520,14 @@ __builtin_table_len:
     JT   R2, __table_len_invalid
 
     MOV  R0, [R0+1]     ; Read array length from header word 1
-    CIF  R0             ; Convert to float
+    CIF  R0             ; Convert to float ;#i
     MOV  SP, BP
     POP  BP
     RET
 
 __table_len_invalid:
     MOV  R0, 0
-    CIF  R0
+    CIF  R0 ;#i
     MOV  SP, BP
     POP  BP
     RET
@@ -1675,9 +1675,9 @@ __builtin_table_remove:
 
     ;; It's a float, convert to integer
     MOV  R4, R2
-    CFI  R4
+    CFI  R4 ;#i
     MOV  R5, R4
-    CIF  R5
+    CIF  R5 ;#i
     INE  R5, R2
     JT   R5, __table_remove_invalid_position
 
@@ -1781,7 +1781,7 @@ __table_remove_update_length:
 __table_remove_hash_path:
     ;; value_to_return = get(table, position)
     MOV  R5, R4
-    CIF  R5                   ; R5 = float(position)
+    CIF  R5                   ; R5 = float(position) ;#i
     MOV  R6, R1
     OR   R6, BOXED_TABLE      ; R6 = re-tagged table pointer
     PUSH R6
@@ -1799,7 +1799,7 @@ __table_remove_hash_shift_loop:
     ;; tmp = get(table, i+1)
     MOV  R5, R2
     IADD R5, 1
-    CIF  R5
+    CIF  R5 ;#i
     MOV  R6, R1
     OR   R6, BOXED_TABLE
     PUSH R6
@@ -1812,7 +1812,7 @@ __table_remove_hash_shift_loop:
     MOV  R6, R1
     OR   R6, BOXED_TABLE
     MOV  R0, R2
-    CIF  R0                    ; R0 = float(i)
+    CIF  R0                    ; R0 = float(i) ;#i
     PUSH R6
     PUSH R0
     PUSH R5
@@ -1848,7 +1848,7 @@ __table_remove_hash_shift_done:
     ;; do that bookkeeping itself avoids two separate, easy-to-desync
     ;; length writes.
     MOV  R5, R3
-    CIF  R5                    ; R5 = float(old length) -- the vacated key
+    CIF  R5                    ; R5 = float(old length) -- the vacated key ;#i
     MOV  R6, R1
     OR   R6, BOXED_TABLE
     MOV  R0, BOXED_NIL
@@ -1953,7 +1953,7 @@ __builtin_table_sort:
     CALL __builtin_len
     IADD SP, 1
     MOV  R1, R0
-    CFI  R1
+    CFI  R1 ;#i
     MOV  [BP-1], R1          ; n
 
     MOV  R1, [BP-1]
@@ -1985,7 +1985,7 @@ __sort_inner_loop:
     ;; --- Fetch t[j+1] ---
     MOV  R1, [BP-3]
     IADD R1, 1
-    CIF  R1
+    CIF  R1 ;#i
     MOV  R2, [BP+3]
     PUSH R2
     PUSH R1
@@ -1996,7 +1996,7 @@ __sort_inner_loop:
     ;; --- Fetch t[j+2] ---
     MOV  R1, [BP-3]
     IADD R1, 2
-    CIF  R1
+    CIF  R1 ;#i
     MOV  R2, [BP+3]
     PUSH R2
     PUSH R1
@@ -2043,7 +2043,7 @@ __sort_check_swap:
     ;; --- Swap: t[j+1] = old t[j+2], t[j+2] = old t[j+1] ---
     MOV  R1, [BP-3]
     IADD R1, 1
-    CIF  R1
+    CIF  R1 ;#i
     MOV  R2, [BP+3]
     MOV  R3, [BP-6]
     PUSH R2
@@ -2054,7 +2054,7 @@ __sort_check_swap:
 
     MOV  R1, [BP-3]
     IADD R1, 2
-    CIF  R1
+    CIF  R1 ;#i
     MOV  R2, [BP+3]
     MOV  R3, [BP-5]
     PUSH R2
@@ -2157,7 +2157,7 @@ __builtin_table_concat:
     IADD SP, 1
     MOV  R1, R0
 __concat_j_given:
-    CFI  R1
+    CFI  R1 ;#i
     MOV  [BP-2], R1
 
     ;; --- Resolve i: default to 1 if nil ---
@@ -2165,9 +2165,9 @@ __concat_j_given:
     MOV  R2, R1
     IEQ  R2, BOXED_NIL
     JF   R2, __concat_i_given
-    MOV  R1, 1.0
+    MOV  R1, 1.0 ;#i MOV  R1, 1
 __concat_i_given:
-    CFI  R1
+    CFI  R1 ;#i
     MOV  [BP-1], R1
 
     ;; --- count = j - i + 1; an empty range gives "" ---
@@ -2343,7 +2343,7 @@ __concat_string_of_conv:
 ;; through tostring's scratch buffer "A"; the caller uses the characters
 ;; before fetching the next element). Clobbers R0-R8.
 __concat_fetch:
-    CIF  R2
+    CIF  R2 ;#i
     PUSH R1
     PUSH R2
     CALL __builtin_table_get
@@ -2454,15 +2454,15 @@ __move_a2_resolved:
 
     ;; --- Convert f, e, t to raw ints ---
     MOV  R1, [BP+5]
-    CFI  R1
+    CFI  R1 ;#i
     MOV  [BP-1], R1            ; f
 
     MOV  R1, [BP+4]
-    CFI  R1
+    CFI  R1 ;#i
     MOV  [BP-2], R1            ; e
 
     MOV  R1, [BP+3]
-    CFI  R1
+    CFI  R1 ;#i
     MOV  [BP-3], R1            ; t
 
     ;; --- count = e - f + 1 ---
@@ -2502,7 +2502,7 @@ __move_forward_loop:
     MOV  R3, [BP-1]              ; source index = f + counter
     MOV  R4, [BP-6]
     IADD R3, R4
-    CIF  R3
+    CIF  R3 ;#i
 
     MOV  R5, [BP+6]
     PUSH R5
@@ -2514,7 +2514,7 @@ __move_forward_loop:
     MOV  R3, [BP-3]              ; dest index = t + counter
     MOV  R4, [BP-6]
     IADD R3, R4
-    CIF  R3
+    CIF  R3 ;#i
 
     MOV  R5, [BP-5]
     PUSH R5
@@ -2542,7 +2542,7 @@ __move_backward_loop:
     MOV  R3, [BP-1]
     MOV  R4, [BP-6]
     IADD R3, R4
-    CIF  R3
+    CIF  R3 ;#i
 
     MOV  R5, [BP+6]
     PUSH R5
@@ -2554,7 +2554,7 @@ __move_backward_loop:
     MOV  R3, [BP-3]
     MOV  R4, [BP-6]
     IADD R3, R4
-    CIF  R3
+    CIF  R3 ;#i
 
     MOV  R5, [BP-5]
     PUSH R5
@@ -2674,7 +2674,7 @@ __builtin_table_unpack:
     IEQ  R6, BOXED_NIL
     JT   R6, __table_unpack_start_default
 
-    CFI  R6
+    CFI  R6 ;#i
     JMP  __table_unpack_start_set
 
 __table_unpack_start_default:
@@ -2686,7 +2686,7 @@ __table_unpack_start_set:
     IEQ  R7, BOXED_NIL
     JT   R7, __table_unpack_end_default
 
-    CFI  R7
+    CFI  R7 ;#i
     JMP  __table_unpack_end_set
 
 __table_unpack_end_default:
@@ -3240,10 +3240,10 @@ __mv_unpack:
     MOV  R2, R3
     IEQ  R2, BOXED_NIL
     JF   R2, __mv_unpack_have_i
-    MOV  R3, 1.0
+    MOV  R3, 1.0 ;#i MOV  R3, 1
 __mv_unpack_have_i:
-    FLR  R3
-    CFI  R3
+    FLR  R3 ;#i
+    CFI  R3 ;#i
     MOV  R4, [BP+2]              ; j
     MOV  R2, R4
     IEQ  R2, BOXED_NIL
@@ -3251,8 +3251,8 @@ __mv_unpack_have_i:
     MOV  R4, [R1+1]              ; #t
     JMP  __mv_unpack_count
 __mv_unpack_have_j:
-    FLR  R4
-    CFI  R4
+    FLR  R4 ;#i
+    CFI  R4 ;#i
 __mv_unpack_count:
     ISUB R4, R3
     IADD R4, 1                   ; count = j - i + 1
@@ -3301,7 +3301,7 @@ __mv_to_table_loop:
     PUSH R1                      ; table
     MOV  R1, [BP+2]
     IADD R1, R2
-    CIF  R1
+    CIF  R1 ;#i
     PUSH R1                      ; key
     MOV  R1, R2
     IADD R1, MV_BUF

@@ -893,6 +893,8 @@ expr:
         // to 0, where plain float32 left 6e-8 and `if v > 0` never settled
         // (froggo's player drifted a pixel at a time).
         $$->as.number.val = runtime_req.needs_pico8 ? pico8_fix_literal ($1) : $1;
+        $$->as.number.is_float = g_lex_number_is_float;   // set by the lexer rule that made this token
+        g_lex_number_is_float = false;
     }
     | TOKEN_STRING      { $$ = make_node_string($1); }
     | table_constructor { $$ = $1; }

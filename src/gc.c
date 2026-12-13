@@ -73,6 +73,7 @@ bool gc_asm_flag (const char *name, size_t len)
     if (len == 8 && strncmp (name, "GC_CHECK", 8) == 0)  return g_gc_mode == GC_ARENA && g_gc_check;
     if (len == 12 && strncmp (name, "GC_MARKSWEEP", 12) == 0) return g_gc_mode == GC_MARKSWEEP;
     if (len == 9 && strncmp (name, "GC_STRESS", 9) == 0) return g_gc_mode == GC_MARKSWEEP && g_gc_stress;
+    if (len == 7 && strncmp (name, "INTMODE", 7) == 0)   return g_int_mode;          // --int (intmode.c)
     return false;
 }
 

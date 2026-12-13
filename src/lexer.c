@@ -1767,12 +1767,13 @@ YY_RULE_SETUP
                                 val -= 65536.0;
                             }
                             yylval.number_val = val;
+                            g_lex_number_is_float = dot != NULL;
                             return (TOKEN_NUMBER);
                         }
 	YY_BREAK
 case 104:
 YY_RULE_SETUP
-#line 384 "lexer.l"
+#line 385 "lexer.l"
 {
                             // PICO-8 binary literal (0b1010, 0b0101.1)
                             require_pico8 ("0b");
@@ -1790,27 +1791,29 @@ YY_RULE_SETUP
 	YY_BREAK
 case 105:
 YY_RULE_SETUP
-#line 399 "lexer.l"
+#line 400 "lexer.l"
 {
                             /* exponent form (1e-17, 2.5E3) added: TIC-80
                                exports and hand-written tables use it --
                                warm_wheels.lua failed to parse without it */
                             yylval.number_val  = atof (yytext); 
+                            g_lex_number_is_float = strpbrk (yytext, ".eE") != NULL;
                             return (TOKEN_NUMBER); 
                         }
 	YY_BREAK
 case 106:
 YY_RULE_SETUP
-#line 407 "lexer.l"
+#line 409 "lexer.l"
 {
                             yylval.number_val  = atof (yytext);
+                            g_lex_number_is_float = true;
                             return (TOKEN_NUMBER);
                         }
 	YY_BREAK
 case 107:
 /* rule 107 can match eol */
 YY_RULE_SETUP
-#line 412 "lexer.l"
+#line 415 "lexer.l"
 { 
                             yylval.string_val  = process_string_literal (yytext, yyleng); 
                             return (TOKEN_STRING);
@@ -1818,7 +1821,7 @@ YY_RULE_SETUP
 	YY_BREAK
 case 108:
 YY_RULE_SETUP
-#line 417 "lexer.l"
+#line 420 "lexer.l"
 {
                             /* single-quoted strings -- plain Lua, but only
                                "..." used to be accepted */
@@ -1829,7 +1832,7 @@ YY_RULE_SETUP
 case 109:
 /* rule 109 can match eol */
 YY_RULE_SETUP
-#line 424 "lexer.l"
+#line 427 "lexer.l"
 {
                             /* long string [[...]]: no escape processing; a
                                newline right after the opening [[ is dropped,
@@ -1847,15 +1850,15 @@ YY_RULE_SETUP
 	YY_BREAK
 case 110:
 YY_RULE_SETUP
-#line 439 "lexer.l"
+#line 442 "lexer.l"
 { compiler_error(ERR_LEXICAL, yylineno, "Unexpected character '%s'", yytext); }
 	YY_BREAK
 case 111:
 YY_RULE_SETUP
-#line 440 "lexer.l"
+#line 443 "lexer.l"
 ECHO;
 	YY_BREAK
-#line 1858 "lexer.c"
+#line 1861 "lexer.c"
 case YY_STATE_EOF(INITIAL):
 	yyterminate();
 
@@ -2831,6 +2834,6 @@ void yyfree (void * ptr )
 
 #define YYTABLES_NAME "yytables"
 
-#line 440 "lexer.l"
+#line 443 "lexer.l"
 
 

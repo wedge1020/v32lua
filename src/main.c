@@ -101,6 +101,11 @@ static void  print_usage (const char *prog_name)
     fprintf (stdout, "                     would dangle after the release). For development builds\n");
     fprintf (stdout, "  --gc-stress        With --gc marksweep: collect before every allocation (very\n");
     fprintf (stdout, "                     slow; for testing the collector)\n");
+    fprintf (stdout, "  --int              Integer mode: numbers are 32-bit integers; floats only\n");
+    fprintf (stdout, "                     where the program asks (1.5, float(x), math.sin...).\n");
+    fprintf (stdout, "                     Native vircon32 API only. Same as --#int\n");
+    fprintf (stdout, "  --float            Float mode (the default): numbers are 32-bit floats.\n");
+    fprintf (stdout, "                     Overrides a --#int hint\n");
     fprintf (stdout, "  --allow-float-as-clearcolor\n");
     fprintf (stdout, "                     TIC-80: cls(variable) hands the variable's float bit\n");
     fprintf (stdout, "                     pattern to the GPU as the clear color (the old behaviour;\n");
@@ -469,6 +474,14 @@ int  main (int  argc, char** argv)
         } else if (strcmp(argv[i], "--gc-stress") == 0) {
             g_gc_stress        = true;
             RECORD_OPT ("--gc-stress", NULL, 0);
+        } else if (strcmp(argv[i], "--int") == 0) {
+            g_int_mode         = true;      // integer mode (intmode.c)
+            g_cli_numbers_set  = true;
+            RECORD_OPT ("--int", NULL, 0);
+        } else if (strcmp(argv[i], "--float") == 0) {
+            g_int_mode         = false;     // the default; overrides a --#int hint
+            g_cli_numbers_set  = true;
+            RECORD_OPT ("--float", NULL, 0);
         } else if (strcmp(argv[i], "--fast-circles") == 0) {
             shapes_fast = true;
             RECORD_OPT ("--fast-circles", NULL, 0);
@@ -911,6 +924,9 @@ int  main (int  argc, char** argv)
     
     // --gc / --#gc and --gc-check / --#gc-check are all known now
     gc_settle_options ();
+
+    // --int / --#int and the API are known now
+    intmode_settle_options ();
 
     // Perform full symbol pre-pass before code generation
     register_all_globals_prepass(root_node);

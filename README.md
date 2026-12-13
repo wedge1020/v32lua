@@ -373,6 +373,12 @@ works):
   is stored in a global, an older table or an upvalue (development builds).
   `--gc-stress`: with `--gc marksweep`, collect before every allocation
   (for testing the collector; very slow).
+* `--int`: integer mode -- numbers are 32-bit integers, and a float exists
+  only where the program asks for one (`1.5`, `float(x)`, `math.sin(x)`,
+  ...); `/` divides integers like C. Native Vircon32 API only (PICO-8 and
+  TIC-80 programs are refused). `--float` (the default) overrides a
+  `--#int` hint. Float mode is unchanged by the option's existence (see
+  [doc/USAGE.md](doc/USAGE.md#8-integer-mode---int)).
 * `--xml-preserve-paths`: keep the `--#texture` / `--#sound` paths in the
   cartridge XML as written, and write the XML in the project folder (beside
   the source file, or in its parent when the source is in `src/` and the
@@ -525,6 +531,7 @@ Supported hints:
 | `--#bezel off` \| `on` \| `"art.png"` | PICO-8: the side panels beside the 128×128 screen — none, the built-in art, or your own (see [doc/PICO8.md](doc/PICO8.md#side-panels)). |
 | `--#fast-circles` | TIC-80/PICO-8: filled circles above radius 31 are drawn as one scaled disc (faster, edges differ slightly). |
 | `--#gc none` / `arena` / `marksweep`, `--#gc-check` | Same as `--gc` and `--gc-check`: heap management with explicit arenas (`arena.mark()` / `arena.release(m)`) or a mark-and-sweep collector (`collectgarbage()`); see [doc/USAGE.md](doc/USAGE.md#7-heap-management---gc). |
+| `--#int` | Same as `--int`: integer numbers, floats only where asked for (see [doc/USAGE.md](doc/USAGE.md#8-integer-mode---int)). |
 | `--#allow-float-as-clearcolor` | Same as the command-line option. |
 | `--#keyboard 0`–`3` | Gamepad port of a v32kbd keyboard (v32io adapter or the modified emulator required, see [Keyboard and mouse](#keyboard-and-mouse-v32io)), for `key()`/`keyp()`/`kbd.*` (default 2; see [doc/API.md](doc/API.md#keyboard-key--keyp--kbd)). |
 | `--#mouse 0`–`3` | Gamepad port of a v32mouse mouse (v32io adapter or the modified emulator required, see [Keyboard and mouse](#keyboard-and-mouse-v32io)), for `mouse()`/`mouse.*` and PICO-8's `stat(32..34)` (default 3; see [doc/API.md](doc/API.md#mouse-mouse--mouse)). |
@@ -756,6 +763,9 @@ objects** (tables):
 | **Function** | `0x7F800000` | Code address in ROM, or (with bit 21 set) a closure record in RAM. |
 | **Table** | `0xFF800000` | Boxed heap memory addresses (Bit 31=1, Bit 22=0). |
 | **Number** | IEEE 754 Float | Unboxed native Vircon32 floating-point values for direct math. |
+
+With `--int` the numbers are plain integers and the tags move to
+`0x7F000000`-`0x7FFFFFFF` (see [doc/NaN_boxing.md](doc/NaN_boxing.md#integer-mode---int)).
 
 **Hardware Intrinsics & I/O Mapping**
 

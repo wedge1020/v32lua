@@ -86,7 +86,7 @@ _random_0args:
 
 ;; --- Case 1: math.random(n) -> integer in [1, n] ---
 _random_1arg:
-    CFI   R4                  ; Convert n to integer
+    CFI   R4                  ; Convert n to integer ;#i
 
     ;; Validate n > 0. Single non-destructive check via scratch register
     ;; R5 -- R4 must stay intact for IMOD below.
@@ -97,13 +97,13 @@ _random_1arg:
     ;; Generate random integer in [1, n]
     IMOD  R0, R4              ; R0 = random % n
     IADD  R0, 1               ; R0 = random % n + 1
-    CIF   R0
+    CIF   R0 ;#i
     JMP   _random_done
 
 ;; --- Case 2: math.random(m, n) -> integer in [m, n] ---
 _random_2args:
-    CFI   R2                  ; Convert m to integer
-    CFI   R1                  ; Convert n to integer
+    CFI   R2                  ; Convert m to integer ;#i
+    CFI   R1                  ; Convert n to integer ;#i
 
     ;; Compute range: n - m + 1
     MOV   R3, R1
@@ -113,12 +113,12 @@ _random_2args:
     ;; Generate random integer in [m, n]
     IMOD  R0, R3              ; R0 = random % range
     IADD  R0, R2              ; R0 = m + (random % range)
-    CIF   R0
+    CIF   R0 ;#i
     JMP   _random_done
 
 _random_bad:
     MOV   R0, 0
-    CIF   R0
+    CIF   R0 ;#i
     JMP   _random_done
 
 _random_done:
@@ -162,10 +162,10 @@ __builtin_randomseed:
     IEQ  R1, NAN_VALUE
     JT   R1, __randomseed_clock  ; not a number (string, nil, ...): the clock
     MOV  R1, R0
-    AND  R1, 0x7FFFFFFF          ; |x| as float bits
-    IGE  R1, 0x4F000000          ; |x| >= 2^31: CFI undefined
-    JT   R1, __randomseed_bits   ; use the float's bits instead
-    CFI  R0                      ; R0 = integer seed
+    AND  R1, 0x7FFFFFFF          ; |x| as float bits ;#i
+    IGE  R1, 0x4F000000          ; |x| >= 2^31: CFI undefined ;#i
+    JT   R1, __randomseed_bits   ; use the float's bits instead ;#i
+    CFI  R0                      ; R0 = integer seed ;#i
     MOV  R1, R0
     ILT  R1, 0
     JF   R1, __randomseed_write  ; a negative seed: use its absolute value
@@ -1550,3 +1550,136 @@ __safe_pow:
 _safe_pow_ok:
     POW   R0, R1
     RET
+;#if INTMODE
+
+;; ===========================================================================
+;; __builtin_ipow (--int): x ^ y on 32-bit integers, wrapping like IMUL.
+;;   [BP+2] = y (exponent), [BP+3] = x (base); R0 = result.
+;;   y < 0: 1 / x^-y truncated, so 1 for x = 1, +-1 for x = -1, maxinteger
+;;   for x = 0 (like x / 0) and 0 otherwise.
+;; Clobbers: R0-R3
+;; ===========================================================================
+__builtin_ipow:
+    PUSH  BP
+    MOV   BP, SP
+    MOV   R1, [BP+3]               ; x
+    MOV   R2, [BP+2]               ; y
+    MOV   R0, 1
+    MOV   R3, R2
+    ILT   R3, 0
+    JF    R3, _ipow_loop
+    ;; --- negative exponent ---
+    MOV   R0, 0x7EFFFFFF
+    JF    R1, _ipow_done           ; 0 ^ -n: like 1 / 0
+    MOV   R0, 1
+    MOV   R3, R1
+    IEQ   R3, 1
+    JT    R3, _ipow_done           ; 1 ^ -n = 1
+    MOV   R3, R1
+    IEQ   R3, -1
+    JF    R3, _ipow_zero
+    MOV   R3, R2
+    AND   R3, 1
+    JF    R3, _ipow_done           ; (-1) ^ even = 1
+    MOV   R0, -1
+    JMP   _ipow_done
+_ipow_zero:
+    MOV   R0, 0
+    JMP   _ipow_done
+    ;; --- square and multiply ---
+_ipow_loop:
+    JF    R2, _ipow_done
+    MOV   R3, R2
+    AND   R3, 1
+    JF    R3, _ipow_square
+    IMUL  R0, R1
+_ipow_square:
+    IMUL  R1, R1
+    SHL   R2, -1                   ; logical shift right (y >= 0 here)
+    JMP   _ipow_loop
+_ipow_done:
+    MOV   SP, BP
+    POP   BP
+    RET
+;; ===========================================================================
+;; --int: math functions used as VALUES (`local fl = math.floor`). A call
+;; through a function value passes integers and expects an integer back, so
+;; the float routines above get wrappers: the integer ones work on the
+;; integer itself, the float ones convert the arguments (CIF), call the
+;; float routine and truncate its result (CFI).
+;; ===========================================================================
+__intfn_floor:                  ; floor / ceil of an integer: itself
+    MOV   R0, [SP+1]
+    RET
+__intfn_abs:
+    MOV   R0, [SP+1]
+    IABS  R0
+    RET
+__intfn_max:
+    MOV   R0, [SP+1]
+    MOV   R1, [SP+2]
+    IMAX  R0, R1
+    RET
+__intfn_min:
+    MOV   R0, [SP+1]
+    MOV   R1, [SP+2]
+    IMIN  R0, R1
+    RET
+__intfn_fmod:                   ; C fmod on integers: the sign of x; fmod(x, 0) = 0
+    MOV   R0, [SP+1]
+    MOV   R1, [SP+2]
+    JF    R1, __intfn_fmod_zero
+    IMOD  R0, R1
+    RET
+__intfn_fmod_zero:
+    MOV   R0, 0
+    RET
+__intfn_sqrt:
+    MOV   R1, __builtin_sqrt
+    JMP   __intfn_float1
+__intfn_sin:
+    MOV   R1, __mathfn_sin
+    JMP   __intfn_float1
+__intfn_cos:
+    MOV   R1, __builtin_cos
+    JMP   __intfn_float1
+__intfn_log:
+    MOV   R1, __mathfn_log
+    JMP   __intfn_float1
+__intfn_rad:
+    MOV   R1, __builtin_rad
+    JMP   __intfn_float1
+__intfn_acos:
+    MOV   R1, __builtin_acos
+    JMP   __intfn_float1
+__intfn_log10:
+    MOV   R1, __builtin_log10
+    JMP   __intfn_float1
+__intfn_atan2:
+    MOV   R1, __mathfn_atan2
+    JMP   __intfn_float2
+__intfn_pow:
+    MOV   R1, __mathfn_pow
+    JMP   __intfn_float2
+;; f(x) with the float routine in R1: CIF the argument, CALL, CFI the result
+__intfn_float1:
+    MOV   R0, [SP+1]
+    CIF   R0
+    PUSH  R0
+    CALL  R1
+    IADD  SP, 1
+    CFI   R0
+    RET
+;; f(x, y) with the float routine in R1
+__intfn_float2:
+    MOV   R0, [SP+2]
+    CIF   R0
+    PUSH  R0
+    MOV   R0, [SP+2]            ; x (one slot deeper now)
+    CIF   R0
+    PUSH  R0
+    CALL  R1
+    IADD  SP, 2
+    CFI   R0
+    RET
+;#endif

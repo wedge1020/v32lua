@@ -21,6 +21,7 @@ static const struct { const char *label; const char *regs; } runtime_clobbers[] 
     { "__builtin_exp", "R0-R1" },
     { "__builtin_frexp", "R0-R4" },
     { "__builtin_getmetatable", "R0,R6-R13" },
+    { "__builtin_ipow", "R0-R3" },
     { "__builtin_ldexp", "R0-R2" },
     { "__builtin_log10", "R0-R1" },
     { "__builtin_modf", "R0-R2" },

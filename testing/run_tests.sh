@@ -73,7 +73,7 @@ if [ -z "${COMPILE}" ]; then
         COMPILE="v32lua"
     fi
 fi
-CFLAGS="-w -g --no-build-scripts"
+CFLAGS="-w -g --no-build-scripts${EXTRA_CFLAGS:+ ${EXTRA_CFLAGS}}"   # EXTRA_CFLAGS="--int": run a test in integer mode
 ASSEMBLE="assemble"
 AFLAGS="-g program"
 PACKAGE="packrom"
@@ -142,15 +142,26 @@ STEP="packrom"
 [ "${DEBUG}" = "true" ] && printf "packaging:  %30s (vbin->v32) ... " "${UNIT}"
 ${PACKAGE}  ${PFLAGS} -o ${UNIT}.v32  ${UNIT}.xml >  ${UNIT}.err 2>&1 && pass || fail
 
+# Integer mode (--#int in the source, or --int in CFLAGS): numbers are 32-bit
+# integers, read as signed decimal, and booleans are read raw (v32sim decodes
+# the float-mode tags only) and named below. string_* globals can't be read
+# back in integer mode: test strings through numbers there.
+NUMFMT="f"
+BOOLFMT="B"
+if grep -q '^[[:space:]]*--#int\b' "${UNIT}.lua" || [[ " ${CFLAGS} " == *" --int "* ]]; then
+    NUMFMT="d"
+    BOOLFMT="x"
+fi
+
 # the commands that read the globals back
 : > ${UNIT}.cmd
 for entry in $(sed -n 's/^%define  var_\([^ ][^ ]*\)  *\(0x[0-9A-F][0-9A-F]*\)$/\1:\2/p' ${UNIT}.asm); do
     name="${entry%%:*}"
     value="${entry##*:}"
     case "${name}" in
-        number_*)          echo "d/f ${value} ${name}" >> ${UNIT}.cmd ;;
+        number_*)          echo "d/${NUMFMT} ${value} ${name}" >> ${UNIT}.cmd ;;
         string_*)          echo "d/s ${value} ${name}" >> ${UNIT}.cmd ;;
-        boolean_*|bool_*)  echo "d/B ${value} ${name}" >> ${UNIT}.cmd ;;
+        boolean_*|bool_*)  echo "d/${BOOLFMT} ${value} ${name}" >> ${UNIT}.cmd ;;
         hex_*)             echo "d ${value} ${name}"   >> ${UNIT}.cmd ;;
     esac
 done
@@ -161,6 +172,20 @@ if [ "${HAS_OUTPUT}" = "true" ]; then
         sed -n 's/^[[:space:]]*\(\(number\|string\|boolean\|bool\|hex\)_[A-Za-z0-9_]*:.*[^[:space:]]\)[[:space:]]*$/\1/p' > ${UNIT}.want
 else
     : > ${UNIT}.want
+fi
+
+# a float-mode test run in integer mode (EXTRA_CFLAGS="--int"): a number is
+# expected as its integer (truncated, as integer mode stores a float), and the
+# string_* values are not checked (they can't be read back)
+if [[ " ${EXTRA_CFLAGS} " == *" --int "* ]] && ! grep -q '^[[:space:]]*--#int\b' "${UNIT}.lua"; then
+    awk '
+        /^string_/ { next }
+        /^number_/ {
+            v = substr($0, index($0, ":") + 1); sub(/^[ \t]+/, "", v)
+            if (v ~ /^-?[0-9]+(\.[0-9]+)?$/) { printf "%s: %d\n", substr($0, 1, index($0, ":") - 1), int(v + 0); next }
+        }
+        { print }
+    ' ${UNIT}.want > ${UNIT}.want.int && mv ${UNIT}.want.int ${UNIT}.want
 fi
 
 if [ "${DEBUG}" = "true" ]; then
@@ -206,6 +231,11 @@ awk -v have="${UNIT}.have" '
         while ((getline l < have) > 0) {
             v = value(l)
             if (name(l) ~ /^number_/ && v == "-nan") v = "nan"
+            if (name(l) ~ /^bool(ean)?_/) {          # integer mode: raw tags
+                if (tolower(v) == "0x7fc00002") v = "true"
+                else if (tolower(v) == "0x7fc00001") v = "false"
+                else if (tolower(v) == "0x7fc00000") v = "nil"
+            }
             got[name(l)] = v
         }
     }

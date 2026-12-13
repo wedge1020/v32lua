@@ -549,3 +549,86 @@ arena, busque un `pin=` que no deja de subir (una tabla anterior que crece
 dentro del arena) o un `depth=` mayor que 0 al final de un fotograma (un
 arena que nunca se liberó). El pico indica cuánto montón necesita un nivel
 o un menú.
+
+## 8. Modo entero (`--int`)
+
+Por defecto cada número de v32lua es un float de 32 bits, como en el resto
+de este manual. `--int` (o una pista `--#int` en el código; `--float`
+anula la pista) compila el programa con **números enteros**: un número es
+un entero de 32 bits en complemento a dos, y un float solo existe donde el
+programa lo pide. El modo float no cambia: sin `--int` el compilador
+escribe exactamente el mismo ensamblador que antes.
+
+```
+v32lua --int game.lua -o game.asm
+```
+
+El modo entero es para la API nativa de Vircon32. Los programas PICO-8 y
+TIC-80 necesitan floats y se rechazan con `--int`.
+
+**Rango.** Los enteros van de `math.mininteger` (-2147483648) a
+`math.maxinteger` (2130706431, `0x7EFFFFFF`). Las palabras `0x7F000000` a
+`0x7FFFFFFF` guardan cadenas, tablas, funciones, `nil` y booleanos, así
+que un número ahí no se lee como número. Un literal en ese rango da un
+aviso; la aritmética da la vuelta en 32 bits como `IADD`/`IMUL` y también
+puede caer ahí. `math.huge` es `math.maxinteger`. Los literales se toman
+módulo 2^32: `0xFFFFFFFF` es -1, `0x80000000` es `math.mininteger`.
+
+**De dónde salen los floats.** Un valor es float cuando el programa lo dice:
+
+- un literal float (`1.5`, `2.0`, `1e3`), `float(x)` o `asfloat(n)`;
+- `math.sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `sqrt`,
+  `exp`, `log`, `log10`, `pow`, `deg`, `rad`, `sinh`, `cosh`, `tanh`,
+  `ldexp`, `math.pi`, `math.e` y `math.random()` sin argumento;
+- leer un puerto float: `ioports.gpu.scaleX`, `scaleY`, `angle`,
+  `ioports.spu.volume`, `chanvolume`, `chanspeed`;
+- aritmética o una comparación con un operando float (`n * 0.5`);
+- un local que recibe un float (`local speed = 1.5`), y un `for` numérico
+  cuyo inicio, límite o paso es float.
+
+En todo lo demás el valor es entero. Un float que se guarda en una
+global, una tabla, un local entero, un argumento o un valor devuelto se
+**trunca hacia cero** (como `int x = 2.7;` en C): globales, tablas,
+parámetros y resultados siempre guardan enteros. `int(x)` trunca
+explícitamente, `asint(x)` da los bits de un float y `asfloat(n)` lee
+unos bits como float. `tostring`, `print`, `..` y `%f`, `%e`, `%g` y `%s`
+de `string.format` muestran un float con su parte decimal
+(`string.format("%.2f", float(1) / 3)` es `"0.33"`; para un argumento
+float solo se conservan la marca `-` y el ancho).
+
+**Aritmética.** Con dos enteros, `/` divide y trunca hacia cero (`-7 / 2`
+es -3, como en C); `//` redondea hacia abajo (-4) y `%` es el módulo de
+Lua (`-7 % 3` es 2). `x / 0` y `x // 0` dan `math.maxinteger`
+(`math.mininteger` si `x` es negativo) y `x % 0` da 0 en vez de un error.
+`^` es una potencia entera (`2 ^ 10` es 1024; un exponente negativo da
+`1 / x^n` truncado). Los operadores de bits usan los 32 bits y dan
+resultados con signo (`~0` es -1). `math.floor` y `math.ceil` de un
+entero lo devuelven, de un float redondean primero; `math.abs`, `min`,
+`max` y `fmod` trabajan con enteros (con floats si un argumento es
+float); `math.random(n)` y `math.random(m, n)` dan enteros. `math.modf` y
+`math.frexp` son errores de compilación. `tonumber("1.5")` es 1.
+
+**Tablas.** Una clave entera va directa a la parte de array, sin
+conversión; una clave float se trunca (`t[2.5]` es `t[2]`).
+
+**La API de Vircon32.** Las lecturas y escrituras de `ioports`, la
+tarjeta de memoria, `system.date`/`time`, `system.frames`/`cycles` y
+`color()` toman y dan enteros directamente. Las funciones de dibujo,
+sonido y entrada (`spr`, `rect`, `rectfill`, `btn`, `key`, `mouse`,
+`kbd.*`, `music.*`, `sfx.*`, `tilemap.*`,
+`ioports.gpu.clear`/`draw`/`blending`, `rgba`, ...) trabajan con floats
+por dentro: un argumento entero se convierte en la llamada (exacto hasta
+2^24) y sus resultados vuelven como enteros.
+
+**Memoria.** `--gc none`, `arena` y `marksweep` funcionan. El recolector
+de marcado y barrido trata un número que coincide con la dirección de un
+bloque del montón como una referencia (es conservador), así que ese
+bloque vive hasta que el número cambie. `collectgarbage("count")` da KB
+enteros.
+
+**A tener en cuenta.** El código `__rawasm__` ve enteros, no floats. Las
+funciones Lua reciben parámetros enteros, así que los envoltorios al
+estilo C de `lib/math.lua` (`sin(x)` que llama a `math.sin(x)`) truncan
+un argumento float; llame a `math.*` directamente. Un programa se puede
+probar en los dos modos con el ejecutor de pruebas:
+`EXTRA_CFLAGS=--int ../run_tests.sh FILE.lua`.

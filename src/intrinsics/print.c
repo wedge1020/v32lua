@@ -45,7 +45,7 @@ void emit_print_intrinsic(ASTNode *node)
     // anything else gets a chance to allocate a register.
     int reg_x = allocate_register();
     generate_asm (arg_x, reg_x);
-    emit_asm ("CFI R%d ; Convert X to hardware integer\n", reg_x);
+    if (!g_int_mode) emit_asm ("CFI R%d ; Convert X to hardware integer\n", reg_x);
     emit_asm ("PUSH R%d ; Save X coordinate\n", reg_x);
     unlock_register(reg_x);
 
@@ -54,7 +54,7 @@ void emit_print_intrinsic(ASTNode *node)
     // safely on the stack by the time this runs.
     int reg_y = allocate_register();
     generate_asm (arg_y, reg_y);
-    emit_asm ("CFI R%d ; Convert Y to hardware integer\n", reg_y);
+    if (!g_int_mode) emit_asm ("CFI R%d ; Convert Y to hardware integer\n", reg_y);
     emit_asm ("PUSH R%d ; Save Y coordinate\n", reg_y);
     unlock_register(reg_y);
 
@@ -63,6 +63,7 @@ void emit_print_intrinsic(ASTNode *node)
     // anything else that needs registers -- there's nothing left in a
     // register for it to accidentally clobber.
     int reg_val = allocate_register();
+    if (!intmode_tostring_arg (arg_val, reg_val))   // --int: a float is formatted as one
     generate_asm (arg_val, reg_val);
 
     // Coerce the value to a string pointer

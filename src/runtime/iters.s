@@ -40,9 +40,9 @@ __builtin_next:
     IEQ  R3, NAN_VALUE
     JT   R3, __next_from_hash
     MOV  R3, R2
-    CFI  R3
+    CFI  R3 ;#i
     MOV  R4, R3
-    CIF  R4
+    CIF  R4 ;#i
     INE  R4, R2
     JT   R4, __next_from_hash
     MOV  R4, R3
@@ -70,7 +70,7 @@ __next_array_loop:
 __next_array_hit:
     MOV  R0, R6
     IADD R0, 1
-    CIF  R0                  ; key = index + 1 (value already in R2)
+    CIF  R0                  ; key = index + 1 (value already in R2) ;#i
     JMP  __next_done
 
 __next_from_hash:
@@ -79,7 +79,7 @@ __next_from_hash:
     IEQ  R3, 0
     JT   R3, __next_done_nil
     MOV  R3, R2
-    IEQ  R3, 0x80000000      ; -0 == 0
+    IEQ  R3, 0x80000000      ; -0 == 0 ;#i MOV  R3, 0
     JF   R3, __next_find
     MOV  R2, 0
 __next_find:
@@ -194,7 +194,7 @@ __builtin_ipairs_iter:
     JT   R6, __ipairs_iter_start
 
     MOV  R6, R2
-    CFI  R6
+    CFI  R6 ;#i
     IADD R6, 1                ; Next index
 
     JMP  __ipairs_iter_check_bounds
@@ -221,13 +221,13 @@ __ipairs_iter_check_bounds:
     IEQ  R7, BOXED_NIL
     JT   R7, __ipairs_iter_general
     MOV  R0, R6
-    CIF  R0                   ; R0 = next index as boxed float
+    CIF  R0                   ; R0 = next index as boxed float ;#i
     JMP  __ipairs_iter_done
 
 __ipairs_iter_general:
     ;; --- Fetch value at index R6 via __builtin_table_get ---
     MOV  R7, R6
-    CIF  R7                   ; R7 = boxed float key
+    CIF  R7                   ; R7 = boxed float key ;#i
     PUSH R1                   ; Arg1: Table Pointer (boxed)
     PUSH R7                   ; Arg2: Key
     CALL __builtin_table_get
@@ -235,7 +235,7 @@ __ipairs_iter_general:
 
     MOV  R2, R0                ; R2 = fetched value (2nd return value)
     MOV  R0, R6
-    CIF  R0                    ; R0 = next index as boxed float (1st return value)
+    CIF  R0                    ; R0 = next index as boxed float (1st return value) ;#i
     JMP  __ipairs_iter_done
 
 __ipairs_iter_done_nil:

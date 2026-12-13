@@ -562,3 +562,91 @@ cherchez un `pin=` qui ne cesse de monter (une table plus ancienne qui
 grandit dans l'arène) ou un `depth=` supérieur à 0 en fin d'image (une
 arène jamais libérée). Le pic indique combien de tas un niveau ou un menu
 demande.
+
+## 8. Mode entier (`--int`)
+
+Par défaut, chaque nombre de v32lua est un flottant de 32 bits, comme dans
+le reste de ce manuel. `--int` (ou une indication `--#int` dans le source ;
+`--float` l'annule) compile le programme avec des **nombres entiers** : un
+nombre est un entier de 32 bits en complément à deux, et un flottant
+n'existe que là où le programme le demande. Le mode flottant n'en est pas
+touché : sans `--int`, le compilateur écrit exactement le même assembleur
+qu'avant.
+
+```
+v32lua --int game.lua -o game.asm
+```
+
+Le mode entier est fait pour l'API native de Vircon32. Les programmes
+PICO-8 et TIC-80 ont besoin de flottants et sont refusés avec `--int`.
+
+**Plage.** Les entiers vont de `math.mininteger` (-2147483648) à
+`math.maxinteger` (2130706431, `0x7EFFFFFF`). Les mots `0x7F000000` à
+`0x7FFFFFFF` contiennent les chaînes, tables, fonctions, `nil` et
+booléens : un nombre dans cette plage ne se relit pas comme un nombre. Un
+littéral dans cette plage donne un avertissement ; l'arithmétique boucle
+sur 32 bits comme `IADD`/`IMUL` et peut aussi y tomber. `math.huge` vaut
+`math.maxinteger`. Les littéraux sont pris modulo 2^32 : `0xFFFFFFFF` vaut
+-1, `0x80000000` vaut `math.mininteger`.
+
+**D'où viennent les flottants.** Une valeur est un flottant quand le
+programme le dit :
+
+- un littéral flottant (`1.5`, `2.0`, `1e3`), `float(x)` ou `asfloat(n)` ;
+- `math.sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `sqrt`,
+  `exp`, `log`, `log10`, `pow`, `deg`, `rad`, `sinh`, `cosh`, `tanh`,
+  `ldexp`, `math.pi`, `math.e` et `math.random()` sans argument ;
+- la lecture d'un port flottant : `ioports.gpu.scaleX`, `scaleY`, `angle`,
+  `ioports.spu.volume`, `chanvolume`, `chanspeed` ;
+- un calcul ou une comparaison avec un opérande flottant (`n * 0.5`) ;
+- une locale qui reçoit un flottant (`local speed = 1.5`), et un `for`
+  numérique dont le début, la limite ou le pas est flottant.
+
+Partout ailleurs, la valeur est entière. Un flottant rangé dans une
+globale, une table, une locale entière, un argument ou une valeur de
+retour est **tronqué vers zéro** (comme `int x = 2.7;` en C) : globales,
+tables, paramètres et résultats contiennent toujours des entiers.
+`int(x)` tronque explicitement, `asint(x)` donne les bits d'un flottant et
+`asfloat(n)` relit des bits comme un flottant. `tostring`, `print`, `..`
+et les `%f`, `%e`, `%g` et `%s` de `string.format` affichent un flottant
+avec sa partie décimale (`string.format("%.2f", float(1) / 3)` donne
+`"0.33"` ; pour un argument flottant, seuls le drapeau `-` et la largeur
+sont gardés).
+
+**Arithmétique.** Avec deux entiers, `/` divise et tronque vers zéro
+(`-7 / 2` vaut -3, comme en C) ; `//` arrondit vers le bas (-4) et `%` est
+le modulo de Lua (`-7 % 3` vaut 2). `x / 0` et `x // 0` donnent
+`math.maxinteger` (`math.mininteger` pour un `x` négatif) et `x % 0` donne
+0 au lieu d'une erreur. `^` est une puissance entière (`2 ^ 10` vaut 1024 ;
+un exposant négatif donne `1 / x^n` tronqué). Les opérateurs binaires
+utilisent les 32 bits et leurs résultats sont signés (`~0` vaut -1).
+`math.floor` et `math.ceil` d'un entier le rendent tel quel, d'un flottant
+arrondissent d'abord ; `math.abs`, `min`, `max` et `fmod` travaillent sur
+des entiers (sur des flottants si un argument est flottant) ;
+`math.random(n)` et `math.random(m, n)` donnent des entiers. `math.modf` et
+`math.frexp` sont des erreurs de compilation. `tonumber("1.5")` vaut 1.
+
+**Tables.** Une clé entière va directement à la partie tableau, sans
+conversion ; une clé flottante est tronquée (`t[2.5]` est `t[2]`).
+
+**L'API Vircon32.** Les lectures et écritures de `ioports`, la carte
+mémoire, `system.date`/`time`, `system.frames`/`cycles` et `color()`
+prennent et rendent directement des entiers. Les fonctions de dessin, de
+son et d'entrée (`spr`, `rect`, `rectfill`, `btn`, `key`, `mouse`,
+`kbd.*`, `music.*`, `sfx.*`, `tilemap.*`,
+`ioports.gpu.clear`/`draw`/`blending`, `rgba`, ...) travaillent en
+flottants : un argument entier est converti à l'appel (exact jusqu'à
+2^24) et leurs résultats reviennent en entiers.
+
+**Mémoire.** `--gc none`, `arena` et `marksweep` fonctionnent. Le
+ramasse-miettes par marquage et balayage traite un nombre égal à
+l'adresse d'un bloc du tas comme une référence (il est conservateur) : ce
+bloc vit tant que le nombre ne change pas. `collectgarbage("count")` donne
+des Ko entiers.
+
+**À savoir.** Le code `__rawasm__` voit des entiers, pas des flottants.
+Les fonctions Lua reçoivent des paramètres entiers, donc les enveloppes
+façon C de `lib/math.lua` (`sin(x)` qui appelle `math.sin(x)`) tronquent
+un argument flottant ; appelez `math.*` directement. Un programme peut
+être testé dans les deux modes avec le lanceur de tests :
+`EXTRA_CFLAGS=--int ../run_tests.sh FILE.lua`.

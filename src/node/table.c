@@ -99,7 +99,7 @@ void  node_table_constructor (ASTNode *node, int dest_reg)
                     // Key = array_index + idx, as a boxed Lua float.
                     emit_asm("MOV R%d, R%d", key_reg, idx_reg);
                     emit_asm("IADD R%d, %d ; base array index for this batch", key_reg, array_index);
-                    emit_asm("CIF R%d ; key as Lua float", key_reg);
+                    if (!g_int_mode) emit_asm("CIF R%d ; key as Lua float", key_reg);
 
                     emit_asm("PUSH R%d ; table pointer", dest_reg);
                     emit_asm("PUSH R%d ; key", key_reg);
@@ -140,7 +140,7 @@ void  node_table_constructor (ASTNode *node, int dest_reg)
                 emit_asm("__%s_cunpack_loop_%d:", ctx, id);
                 emit_load_variable(i_name, r1);
                 emit_load_variable(j_name, r2);
-                emit_asm("FGT R%d, R%d ; past j?", r1, r2);
+                emit_asm(g_int_mode ? "IGT R%d, R%d ; past j?" : "FGT R%d, R%d ; past j?", r1, r2);
                 emit_asm("JT  R%d, __%s_cunpack_end_%d", r1, ctx, id);
                 emit_load_variable(t_name, r1);
                 emit_load_variable(i_name, r2);
@@ -151,8 +151,8 @@ void  node_table_constructor (ASTNode *node, int dest_reg)
                 emit_asm("MOV R%d, R0 ; t[i]", r3);
                 emit_load_variable(i_name, r2);
                 emit_asm("MOV R%d, [SP] ; i0", r1);
-                emit_asm("FSUB R%d, R%d", r2, r1);
-                emit_asm("FADD R%d, %d.0 ; key = array_index + (i - i0)", r2, array_index);
+                emit_asm(g_int_mode ? "ISUB R%d, R%d" : "FSUB R%d, R%d", r2, r1);
+                emit_asm(g_int_mode ? "IADD R%d, %d ; key = array_index + (i - i0)" : "FADD R%d, %d.0 ; key = array_index + (i - i0)", r2, array_index);
                 emit_asm("MOV R%d, [SP+1] ; the table", r1);
                 emit_asm("PUSH R%d", r1);
                 emit_asm("PUSH R%d", r2);
@@ -160,7 +160,7 @@ void  node_table_constructor (ASTNode *node, int dest_reg)
                 emit_asm("CALL __builtin_table_set");
                 emit_asm("IADD SP, 3");
                 emit_load_variable(i_name, r1);
-                emit_asm("FADD R%d, 1.0", r1);
+                emit_asm(g_int_mode ? "IADD R%d, 1" : "FADD R%d, 1.0", r1);
                 emit_store_variable(i_name, r1);
                 emit_asm("JMP __%s_cunpack_loop_%d", ctx, id);
                 emit_asm("__%s_cunpack_end_%d:", ctx, id);
@@ -730,11 +730,13 @@ void emit_index_lookup (int table_reg, int key_reg, ASTNode *key, int dest_reg)
                 emit_asm ("JT   R0, __%s_idx_slow_%d ; not a number\n", ctx, id);
             }
             emit_asm ("MOV  R%d, R%d\n", a, key_reg);
-            emit_asm ("CFI  R%d\n", a);
-            emit_asm ("MOV  R0, R%d\n", a);
-            emit_asm ("CIF  R0\n");
-            emit_asm ("IEQ  R0, R%d\n", key_reg);
-            emit_asm ("JF   R0, __%s_idx_slow_%d ; not a whole number (or -0)\n", ctx, id);
+            if (!g_int_mode) {    // --int: a number is the integer itself
+                emit_asm ("CFI  R%d\n", a);
+                emit_asm ("MOV  R0, R%d\n", a);
+                emit_asm ("CIF  R0\n");
+                emit_asm ("IEQ  R0, R%d\n", key_reg);
+                emit_asm ("JF   R0, __%s_idx_slow_%d ; not a whole number (or -0)\n", ctx, id);
+            }
             emit_asm ("MOV  R%d, R%d\n", b, table_reg);
             emit_asm ("AND  R%d, BOXED_PAYLOAD\n", b);
             emit_asm ("ISUB R%d, 1 ; zero-based index\n", a);
