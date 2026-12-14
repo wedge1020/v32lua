@@ -652,4 +652,18 @@ Les fonctions Lua reçoivent des paramètres entiers, donc les enveloppes
 façon C de `lib/math.lua` (`sin(x)` qui appelle `math.sin(x)`) tronquent
 un argument flottant ; appelez `math.*` directement. Un programme peut
 être testé dans les deux modes avec le lanceur de tests :
-`EXTRA_CFLAGS=--int ../run_tests.sh FILE.lua`.
+`EXTRA_CFLAGS=--int ../run_tests.sh FILE.lua` (ajoutez `OPT="v32opt -L lua -O3"`
+pour le passer aussi par l'optimiseur).
+
+**L'optimiseur.** v32opt 20261214-dev lit le `num=int` de la ligne
+`;@hints` et retire les vérifications de nombre entières qu'il peut
+prouver inutiles (la valeur vient d'un compteur de boucle aux bornes
+connues, d'une petite constante, d'une vérification précédente, ...).
+L'arithmétique entière boucle sur le CPU, donc par défaut un résultat qui
+pourrait déborder jusqu'aux valeurs encapsulées (`0x7F000000`-`0x7FFFFFFF`)
+garde sa vérification. Si votre programme ne sort jamais de
+`math.mininteger`..`math.maxinteger` (pas de hachages ni de générateurs
+aléatoires qui comptent sur le débordement), `v32opt -L lua -O3
+-fint-assume-no-tag-wrap` retire plus de vérifications ; l'option est
+désactivée à tous les niveaux. Dans les scripts de construction :
+`V32OPT_FLAGS="-O3 -fint-assume-no-tag-wrap" ./Make.sh`.

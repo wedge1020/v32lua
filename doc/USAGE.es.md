@@ -634,4 +634,18 @@ funciones Lua reciben parámetros enteros, así que los envoltorios al
 estilo C de `lib/math.lua` (`sin(x)` que llama a `math.sin(x)`) truncan
 un argumento float; llame a `math.*` directamente. Un programa se puede
 probar en los dos modos con el ejecutor de pruebas:
-`EXTRA_CFLAGS=--int ../run_tests.sh FILE.lua`.
+`EXTRA_CFLAGS=--int ../run_tests.sh FILE.lua` (añada `OPT="v32opt -L lua -O3"`
+para pasarlo también por el optimizador).
+
+**El optimizador.** v32opt 20261214-dev lee el `num=int` de la línea
+`;@hints` y quita las comprobaciones de número enteras que puede probar
+innecesarias (el valor sale de un contador de bucle con límites conocidos,
+de una constante pequeña, de una comprobación anterior, ...). La aritmética
+entera da la vuelta en la CPU, así que por defecto un resultado que pueda
+dar la vuelta hasta los valores encajonados (`0x7F000000`-`0x7FFFFFFF`)
+conserva su comprobación. Si su programa nunca se sale de
+`math.mininteger`..`math.maxinteger` (sin hashes ni generadores aleatorios
+que cuenten con el desbordamiento), `v32opt -L lua -O3
+-fint-assume-no-tag-wrap` quita más comprobaciones; la opción está
+desactivada en todos los niveles. En los guiones de construcción:
+`V32OPT_FLAGS="-O3 -fint-assume-no-tag-wrap" ./Make.sh`.

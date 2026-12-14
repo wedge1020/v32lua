@@ -16,7 +16,10 @@
 ##   --@ stub-sounds: N   make every .vsnd the XML names: N samples of silence
 ##
 ## Environment: DEBUG=true (details), COMPILE, RUNEVAL (the v32sim to use),
-## BOOTFRAMES (frames allowed for the BIOS start-up, default 600).
+## BOOTFRAMES (frames allowed for the BIOS start-up, default 600),
+## OPT (an optimizer run on the assembly before it is assembled, as
+## "OPT IN.asm -o OUT.asm": OPT="v32opt -L lua -O3" runs every test through
+## v32opt; unset: none).
 ##
 ##############################################################################
 
@@ -127,6 +130,11 @@ fi
 STEP="compile"
 [ "${DEBUG}" = "true" ] && printf "compiling:  %30s (lua->asm)  ... " "${UNIT}"
 ${COMPILE}  ${CFLAGS} -o ${UNIT}.asm  ${UNIT}.lua >  ${UNIT}.err 2>&1 && pass || fail
+if [ -n "${OPT}" ]; then
+    STEP="optimize"
+    [ "${DEBUG}" = "true" ] && printf "optimizing: %30s (asm->asm)  ... " "${UNIT}"
+    ${OPT} ${UNIT}.asm -o ${UNIT}.opt.asm > ${UNIT}.err 2>&1 && mv -f ${UNIT}.opt.asm ${UNIT}.asm && pass || fail
+fi
 STEP="assemble"
 [ "${DEBUG}" = "true" ] && printf "assembling: %30s (asm->vbin) ... " "${UNIT}"
 ${ASSEMBLE} ${AFLAGS} -o ${UNIT}.vbin ${UNIT}.asm >  ${UNIT}.err 2>&1 && pass || fail

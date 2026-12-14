@@ -607,4 +607,16 @@ until the number changes. `collectgarbage("count")` gives whole KB.
 functions take integer parameters, so `lib/math.lua`'s C-style wrappers
 (`sin(x)` calling `math.sin(x)`) truncate a float argument; call `math.*`
 directly. A program can be checked in both modes with the test runner:
-`EXTRA_CFLAGS=--int ../run_tests.sh FILE.lua`.
+`EXTRA_CFLAGS=--int ../run_tests.sh FILE.lua` (add `OPT="v32opt -L lua -O3"`
+to run it through the optimizer too).
+
+**The optimizer.** v32opt 20261214-dev reads the `num=int` on the
+`;@hints` line and removes the integer number checks it can prove
+unnecessary (the value comes from a loop counter with known bounds, a
+small constant, an earlier check, ...). Integer arithmetic wraps on the
+CPU, so by default a result that could wrap into the boxed values
+(`0x7F000000`-`0x7FFFFFFF`) keeps its check. If your program never
+overflows `math.mininteger`..`math.maxinteger` (no hashes or random
+generators that count on wrap-around), `v32opt -L lua -O3
+-fint-assume-no-tag-wrap` removes more checks; the option is off at every
+level. In the build scripts: `V32OPT_FLAGS="-O3 -fint-assume-no-tag-wrap" ./Make.sh`.
