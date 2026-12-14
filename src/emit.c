@@ -522,11 +522,31 @@ void  emit_asm (const char *format, ...) {
     }
 }
 
+// Appends n bytes of s to a growing buffer (*buf, *len, *cap).
+static void asm_buf_add (char **buf, size_t *len, size_t *cap, const char *s, size_t n)
+{
+    if (*len + n + 1 > *cap) {
+        size_t c = *cap ? *cap : 1024;
+        while (*len + n + 1 > c) c *= 2;
+        char *nb = realloc (*buf, c);
+        if (nb == NULL) { fprintf (stderr, "Compiler Error: out of memory\n"); exit (2); }
+        *buf = nb;
+        *cap = c;
+    }
+    memcpy (*buf + *len, s, n);
+    *len += n;
+    (*buf)[*len] = '\0';
+}
+
 void  emit_interpolated_asm (const char *raw_code)
 {
-    char buffer[2048] = {0}; // Temporary buffer for the interpolated string
-    int buf_idx = 0;
-    
+    // The interpolated text grows as needed: it used to go through a fixed
+    // 2048-byte buffer, and a longer __asm__ block was cut off silently (the
+    // assembler then reported a stray half-word or a missing label).
+    char  *buffer = NULL;
+    size_t len = 0, cap = 0;
+
+    asm_buf_add (&buffer, &len, &cap, "", 0);
     const char *p = raw_code;
     while (*p) {
         if (*p == '{') {
@@ -544,15 +564,14 @@ void  emit_interpolated_asm (const char *raw_code)
             // wrote a global of the same name instead).
             char formatted_var[EMIT_BUFFER_SIZE+8];
             get_variable_access_string(var_name, formatted_var);
-            for (int j = 0; formatted_var[j] != '\0' && buf_idx < 2047; j++) {
-                buffer[buf_idx++] = formatted_var[j];
-            }
+            asm_buf_add (&buffer, &len, &cap, formatted_var, strlen (formatted_var));
         } else {
-            if (buf_idx < 2047) buffer[buf_idx++] = *p;
-            p++;
+            const char *q = p;
+            while (*q && *q != '{') q++;
+            asm_buf_add (&buffer, &len, &cap, p, (size_t) (q - p));
+            p = q;
         }
     }
-    buffer[buf_idx] = '\0';
 
     // Split the buffer by newlines and feed each line to emit_asm
     // This gives your inline assembly the exact same formatting love as the rest!
@@ -561,6 +580,7 @@ void  emit_interpolated_asm (const char *raw_code)
         emit_asm("%s\n", line); 
         line = strtok(NULL, "\n");
     }
+    free (buffer);
 }
 
 int calculate_lua_heap_start(void) {
