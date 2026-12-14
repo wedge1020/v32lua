@@ -178,6 +178,8 @@ extern bool cart_title_was_set;
 extern char cart_title_opt[128];
 extern bool cart_title_opt_set;
 extern bool g_no_diff_opt_title;
+extern char g_assembler[64];        // the assembler the build scripts run
+extern bool g_cli_assembler_set;  // --assembler given
 extern bool g_cli_titleopt_set;  // --titleopt given
 
 // Command-line overrides (main.c). When set, the matching in-source hint

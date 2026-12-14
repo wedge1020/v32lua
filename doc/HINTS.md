@@ -11,6 +11,7 @@ ignores any `;@` line it does not know.
 | Line | Written | Meaning |
 |---|---|---|
 | `;@hints 1 abi=caller-save lang=lua` | once, at the top | v32opt's header. `lang=lua` is new (ignored by older v32opt) |
+| `;@hints 1 abi=caller-save lang=lua num=int` | once, at the top, in integer mode (`--int`) (20261214-dev) | the same header, and numbers are 32-bit integers: v32opt (20261214-dev and later) then folds a counted loop's limit and step as integer immediates (`MOV R2, 10`), not floats (`10.0`, which ended an integer loop after one pass). Float output keeps the line above unchanged |
 | `;@fn __function_f escapes=none` | after each function | nothing in the function took a frame address (no `LEA`, no copy of `BP` into an operand; `MOV SP, BP` of the epilogue does not count). Functions that copy `BP` (those using `...`) get no line |
 | `;@fn __function_f returns=N` | after each function whose body has no inline assembly and no `return f(...)` or `return ...` | no `return` of the function produces more than N values (a bare `return` and falling off the end are 0). Callers read R2/R3 only after checking `[RET_COUNT]`, so with N <= 1 nothing reads them after the `RET` |
 | `;@fn LABEL clobbers=R0,R6-R13` | directly above the label of a runtime routine | registers the routine or anything it calls may change (see below) |

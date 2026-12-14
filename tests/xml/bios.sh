@@ -24,8 +24,8 @@ has bios.xml 'type="bios"'
 has bios.asm '0x10000000'
 has bios.asm 'CALL  __function_error_handler'
 has Make.sh '"$V32LUA" --no-build-scripts -b '
-has Make.sh 'assemble -b bios.asm'
-has Make.bat 'assemble -b bios.asm'
+has Make.sh '"$ASSEMBLER" -b bios.asm'
+has Make.bat '"%ASSEMBLER%" -b bios.asm'
 # the vector is the first code in the file
 first=$(grep -m1 -E '^[[:space:]]+[A-Z]+' bios.asm | tr -s ' ')
 [ "$first" = " CALL __function_error_handler" ] || no "first instruction is: $first"
@@ -35,7 +35,7 @@ rm -f Make.sh Make.bat
 "$bin" bios.lua >/dev/null 2>&1 || no "plain build failed"
 has bios.xml 'type="cartridge"'
 hasnt bios.asm 'Hardware Error Vector'
-hasnt Make.sh 'assemble -b'
+hasnt Make.sh '" -b'
 
 # constraints
 printf 'function main() end\n' > n1.lua

@@ -75,6 +75,10 @@ static void  print_usage (const char *prog_name)
     fprintf (stdout, "                     cart's own title (TIC-80 '-- title:', PICO-8's first\n");
     fprintf (stdout, "                     comment line) or the file name, prefixed with [PICO8] /\n");
     fprintf (stdout, "                     [TIC80] in those API modes\n");
+    fprintf (stdout, "  --assembler <name> Assembler the build scripts run (default: the\n");
+    fprintf (stdout, "                     --#assembler hint, else assemble; e.g. v32as).\n");
+    fprintf (stdout, "                     ASSEMBLER in the environment overrides it.\n");
+    fprintf (stdout, "  --v32as            Same as --assembler v32as.\n");
     fprintf (stdout, "  --titleopt <text>  (or --title-opt) Title of the optimized (v32opt) cartridge.\n");
     fprintf (stdout, "                     Default: the --#titleopt hint, else the title\n");
     fprintf (stdout, "                     + \" [optimized]\"\n");
@@ -391,6 +395,12 @@ int  main (int  argc, char** argv)
             cart_title_opt_set = true;
             g_cli_titleopt_set = true;
             RECORD_OPT ("--titleopt", val, 0);
+        } else if (strcmp(argv[i], "--v32as") == 0) {          // shorthand for --assembler v32as
+            snprintf (g_assembler, sizeof (g_assembler), "v32as");
+            g_cli_assembler_set = true;
+        } else if ((val = option_value(argc, argv, &i, "--assembler")) != NULL) {
+            snprintf (g_assembler, sizeof (g_assembler), "%s", val);
+            g_cli_assembler_set = true;
         } else if (strcmp(argv[i], "--no-diff-opt-title") == 0) {
             g_no_diff_opt_title = true;
             RECORD_OPT ("--no-diff-opt-title", NULL, 0);

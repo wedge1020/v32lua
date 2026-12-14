@@ -1,5 +1,6 @@
 #include "rtrim.h"
 #include "v32lua.h"
+#include "intmode.h"
 
 // Allocate storage for the global variables exactly once
 int  o_optflag  = 0; // by default, no compiler optimizations take place
@@ -1033,7 +1034,10 @@ void generate_program (ASTNode *head)
 
     FILE *final_out_stream = out();
     set_output_stream(temp_asm_stream);
-    emit_hint (";@hints 1 abi=caller-save lang=lua");
+    // num=int tells v32opt that numbers are integers (--int): it must not fold
+    // loop constants into float immediates. Float output keeps the old header.
+    if (g_int_mode) emit_hint (";@hints 1 abi=caller-save lang=lua num=int");
+    else            emit_hint (";@hints 1 abi=caller-save lang=lua");
     src_marker_end ();
     
     // =========================================================================

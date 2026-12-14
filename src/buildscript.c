@@ -30,6 +30,9 @@ typedef struct
     char *dest;             // where the XML expects it, likewise
     int   kind;             // V32B_STOCK / V32B_MEDIA: convert src; V32B_NATIVE: copy src to dest
     int   is_texture;
+    char *media;            // a media hint (.m4a, .jpg...) whose file was missing when the scripts were
+                            // written, src being the raw .png / .wav beside it: the scripts convert this
+                            // one instead once it exists (chosen when the build runs). NULL otherwise.
 } Asset;
 
 typedef struct
@@ -53,6 +56,7 @@ typedef struct
     char          *script_dir;              // absolute
     int            debug_map;
     int            bios;                    // -b: assemble (and compile) as a BIOS
+    int            any_fallback;            // an asset has a media file that may replace its raw one
 } Plan;
 
 // ---- small helpers ---------------------------------------------------------
@@ -285,11 +289,18 @@ static void plan_assets (Plan *plan, CARTresource *head, int is_texture, const c
                 // have the raw .png / .wav beside it, else the converted file is copied.
                 char  *src_hint = dup_or_die (r->filename);
                 int    kind     = v32b_kind (src_hint, !is_texture);
+                char  *media    = NULL;     // the missing media file, when a raw one stands in for it
 
                 if (kind == V32B_MEDIA)
                 {
                     char *probe = resolve_asset (src_hint, src_dir, 0);
-                    if (!file_exists (probe)) kind = V32B_OTHER;
+                    if (!file_exists (probe))
+                    {
+                        kind = V32B_OTHER;
+                        char *mpath = resolve_asset (src_hint, src_dir, preserve_paths);
+                        media = rel (plan, mpath);
+                        free (mpath);
+                    }
                     free (probe);
                 }
                 if (kind == V32B_NATIVE || kind == V32B_OTHER)
@@ -315,6 +326,7 @@ static void plan_assets (Plan *plan, CARTresource *head, int is_texture, const c
                     {
                         kind     = V32B_MEDIA;      // not there yet: converted when the script runs
                     }
+                    if (kind != V32B_STOCK) { free (media); media = NULL; }
                     free (stem_raw); free (probe); free (native); free (there);
                 }
 
@@ -324,6 +336,7 @@ static void plan_assets (Plan *plan, CARTresource *head, int is_texture, const c
                 if (kind == V32B_NATIVE && strcmp (src, dest) == 0)
                 {
                     free (src);                     // already where the XML expects it
+                    free (media);
                 }
                 else
                 {
@@ -333,6 +346,8 @@ static void plan_assets (Plan *plan, CARTresource *head, int is_texture, const c
                     plan->assets[plan->nassets].dest       = dup_or_die (dest);
                     plan->assets[plan->nassets].kind       = kind;
                     plan->assets[plan->nassets].is_texture = is_texture;
+                    plan->assets[plan->nassets].media      = media;
+                    if (media) plan->any_fallback = 1;
                     plan->nassets++;
                     v32b_count (&plan->convs, kind, !is_texture);
                     add_dir_of (plan, dest);
@@ -394,7 +409,7 @@ static void write_sh (Buf *f, const Plan *plan)
             "# --no-build-scripts stops it writing these.\n\n");
     v32b_sh_start (put_text, f);
     v32b_sh_tool (put_text, f, "V32LUA", "v32lua");
-    put (f, "need_tool assemble\n");
+    v32b_sh_tool (put_text, f, "ASSEMBLER", g_assembler);
     v32b_sh_tools (put_text, f, &plan->convs);
     v32b_sh_opt (put_text, f);
     put (f, "\n# create the output folders, since the development tools will not\n");
@@ -410,8 +425,8 @@ static void write_sh (Buf *f, const Plan *plan)
          word (0, plan->asm_file), " || { echo \"" V32B_MSG_OPT_FAIL "\"; HAVE_OPT=0; }\nfi\n");
 
     section (f, 0, "Assemble the ASM code");
-    PUT (f, "assemble", flags, " ", word (0, plan->asm_file), " -o ", word (0, plan->vbin), " || abort_build\n");
-    PUT (f, "if [ \"$HAVE_OPT\" = 1 ]; then\n    assemble", flags, " ", word (0, plan->asm_opt), " -o ",
+    PUT (f, "\"$ASSEMBLER\"", flags, " ", word (0, plan->asm_file), " -o ", word (0, plan->vbin), " || abort_build\n");
+    PUT (f, "if [ \"$HAVE_OPT\" = 1 ]; then\n    \"$ASSEMBLER\"", flags, " ", word (0, plan->asm_opt), " -o ",
          word (0, plan->vbin_opt), " || { echo \"" V32B_MSG_ASM_FAIL "\"; HAVE_OPT=0; }\nfi\n");
 
     if (plan->nassets > 0)
@@ -420,7 +435,18 @@ static void write_sh (Buf *f, const Plan *plan)
         for (int i = 0; i < plan->nassets; i++)
         {
             const Asset *a = &plan->assets[i];
-            v32b_sh_convert (put_text, f, a->kind, !a->is_texture, plan->bios, word (0, a->src), word (0, a->dest));
+            if (a->media)
+            {
+                // the media file wins once it is there (dropped in after these scripts were written)
+                PUT (f, "if [ -f ", word (0, a->media), " ]; then\n    command -v \"$MEDIACONV\" >/dev/null 2>&1 || "
+                     "{ echo \"ERROR: $MEDIACONV is needed to convert media other than PNG and WAV, but was not found in PATH\"; abort_build; }\n    ");
+                v32b_sh_convert (put_text, f, V32B_MEDIA, !a->is_texture, plan->bios, word (0, a->media), word (0, a->dest));
+                put (f, "else\n    ");
+                v32b_sh_convert (put_text, f, a->kind, !a->is_texture, plan->bios, word (0, a->src), word (0, a->dest));
+                put (f, "fi\n");
+            }
+            else
+                v32b_sh_convert (put_text, f, a->kind, !a->is_texture, plan->bios, word (0, a->src), word (0, a->dest));
         }
     }
 
@@ -441,7 +467,7 @@ static void write_bat (Buf *f, const Plan *plan)
             "REM --no-build-scripts stops it writing these.\r\n\r\n");
     v32b_bat_start (put_text, f);
     v32b_bat_tool (put_text, f, "V32LUA", "v32lua");
-    v32b_bat_need (put_text, f, "assemble");
+    v32b_bat_tool (put_text, f, "ASSEMBLER", g_assembler);
     v32b_bat_tools (put_text, f, &plan->convs);
     v32b_bat_opt (put_text, f);
     put (f, "\r\nREM create the output folders, since the development tools will not\r\n");
@@ -460,8 +486,8 @@ static void write_bat (Buf *f, const Plan *plan)
          word (1, plan->asm_file), " || (echo " V32B_BAT_OPT_FAIL "& set HAVE_OPT=0)\r\n");
 
     section (f, 1, "Assemble the ASM code");
-    PUT (f, "assemble", flags, " ", word (1, plan->asm_file), " -o ", word (1, plan->vbin), " || goto :failed\r\n");
-    PUT (f, "if \"%HAVE_OPT%\"==\"1\" assemble", flags, " ", word (1, plan->asm_opt), " -o ",
+    PUT (f, "\"%ASSEMBLER%\"", flags, " ", word (1, plan->asm_file), " -o ", word (1, plan->vbin), " || goto :failed\r\n");
+    PUT (f, "if \"%HAVE_OPT%\"==\"1\" \"%ASSEMBLER%\"", flags, " ", word (1, plan->asm_opt), " -o ",
          word (1, plan->vbin_opt), " || (echo " V32B_BAT_ASM_FAIL "& set HAVE_OPT=0)\r\n");
 
     if (plan->nassets > 0)
@@ -470,7 +496,16 @@ static void write_bat (Buf *f, const Plan *plan)
         for (int i = 0; i < plan->nassets; i++)
         {
             const Asset *a = &plan->assets[i];
-            v32b_bat_convert (put_text, f, a->kind, !a->is_texture, plan->bios, word (1, a->src), word (1, a->dest));
+            if (a->media)
+            {
+                PUT (f, "if exist ", word (1, a->media), " (\r\n    call :need_media || goto :failed\r\n    ");
+                v32b_bat_convert (put_text, f, V32B_MEDIA, !a->is_texture, plan->bios, word (1, a->media), word (1, a->dest));
+                put (f, ") else (\r\n    ");
+                v32b_bat_convert (put_text, f, a->kind, !a->is_texture, plan->bios, word (1, a->src), word (1, a->dest));
+                put (f, ")\r\n");
+            }
+            else
+                v32b_bat_convert (put_text, f, a->kind, !a->is_texture, plan->bios, word (1, a->src), word (1, a->dest));
         }
     }
 
@@ -497,7 +532,7 @@ static void mk_dirs (Buf *f, const Plan *plan)
 static char *mk_assemble (const Plan *plan, const char *in, const char *out)
 {
     Buf b = { 0 };
-    PUT (&b, "assemble", assemble_flags (plan), " ", mk_word (in), " -o ", mk_word (out));
+    PUT (&b, "$(ASSEMBLER)", assemble_flags (plan), " ", mk_word (in), " -o ", mk_word (out));
     return b.text;
 }
 
@@ -507,7 +542,11 @@ static void write_make (Buf *f, const Plan *plan)
             "# Edit freely: v32lua leaves a Makefile it did not write alone, and\n"
             "# --no-build-scripts stops it writing these.\n\n");
     v32b_mk_tool (put_text, f, "V32LUA", "v32lua");
+    v32b_mk_tool (put_text, f, "ASSEMBLER", g_assembler);
     v32b_mk_head (put_text, f, &plan->convs);
+    if (plan->any_fallback && !plan->convs.media)
+        put (f, "# a media file that may replace its raw .png / .wav needs MEDIAtoVIRCON once it is there\n"
+                "need_media = @command -v $(MEDIACONV) >/dev/null 2>&1 || { echo \"ERROR: $(MEDIACONV) is needed to convert media other than PNG and WAV, but was not found in PATH\"; exit 1; }\n\n");
     v32b_mk_opt (put_text, f);
     v32b_mk_all (put_text, f, target (plan->rom), target (plan->rom_opt), mk_word (plan->rom_opt));
 
@@ -558,7 +597,7 @@ static void write_make (Buf *f, const Plan *plan)
         v32b_mk_deps (put_text, f, target (plan->asm_file), mk_word (plan->asm_file), mk_word (stamp.text));
         free (stamp.text);
     }
-    PUT (f, target (plan->vbin), ": ", target (plan->asm_file), "\n\t$(call need,assemble)\n");
+    PUT (f, target (plan->vbin), ": ", target (plan->asm_file), "\n\t$(call need,$(ASSEMBLER))\n");
     {
         char *line = mk_assemble (plan, plan->asm_file, plan->vbin);
         PUT (f, "\t", line, "\n\n");
@@ -570,8 +609,17 @@ static void write_make (Buf *f, const Plan *plan)
         const Asset *a   = &plan->assets[i];
         char        *dir = path_dirname (a->dest);
 
+        if (a->media)
+        {
+            // decided each time make runs: the media file, once it is there, else the raw one
+            PUT (f, "ifneq ($(wildcard ", target (a->media), "),)\n");
+            v32b_mk_convert (put_text, f, V32B_MEDIA, !a->is_texture, plan->bios, target (a->dest), target (a->media),
+                             mk_word (a->media), mk_word (a->dest), mk_word (dir));
+            put (f, "else\n");
+        }
         v32b_mk_convert (put_text, f, a->kind, !a->is_texture, plan->bios, target (a->dest), target (a->src),
                          mk_word (a->src), mk_word (a->dest), mk_word (dir));
+        if (a->media) put (f, "endif\n\n");
         free (dir);
     }
 
@@ -728,7 +776,7 @@ void emit_build_scripts (const char *output_filename, const char *source_filenam
     if (formats & BUILD_SCRIPT_BAT)  write_one (&plan, "Make.bat", BUILD_SCRIPT_BAT,  verbose);
     if (formats & BUILD_SCRIPT_MAKE) write_one (&plan, "Makefile", BUILD_SCRIPT_MAKE, verbose);
 
-    for (int i = 0; i < plan.nassets; i++) { free (plan.assets[i].src); free (plan.assets[i].dest); }
+    for (int i = 0; i < plan.nassets; i++) { free (plan.assets[i].src); free (plan.assets[i].dest); free (plan.assets[i].media); }
     for (int i = 0; i < plan.ndirs; i++) free (plan.dirs[i]);
     for (int i = 0; i < plan.nmade; i++) free (plan.made[i]);
     free (plan.made); free (plan.dep);

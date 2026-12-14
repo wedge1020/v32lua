@@ -344,6 +344,9 @@ works):
 * `--titleopt "text"`: Title of the optimized cartridge (`programOpt.xml`).
   Without it: the `--#titleopt` hint, else the cartridge title followed by
   ` [optimized]`.
+* `--assembler NAME`: the assembler `Make.sh`, `Make.bat` and the `Makefile`
+  run (default: the `--#assembler` hint, else `assemble`). `v32as` is a
+  drop-in choice (`--v32as` is short for `--assembler v32as`); `ASSEMBLER` in the scripts' environment overrides both.
 * `--no-diff-opt-title`: the optimized cartridge gets the very same title
   as the regular one (an explicit `--titleopt` / `--#titleopt` still wins).
 * `-b`: build a Vircon32 BIOS rather than a cartridge. The program needs
@@ -525,6 +528,7 @@ Supported hints:
 | `--#title "TITLE"` | Sets the cart title. |
 | `--#titleopt "TITLE"` | Sets the title of the optimized cartridge (`gameOpt.xml`); default: the cart title followed by ` [optimized]`. |
 | `--#no-diff-opt-title` | The optimized cartridge keeps the same title as the regular one (an explicit `--#titleopt` still wins). |
+| `--#assembler "v32as"` | The assembler the build scripts run, unless `--assembler` is given (`ASSEMBLER` in their environment still wins). |
 | `--#api "tic80"` / `--#api "pico8"` | Selects a compatibility API layer (see above). |
 | `--#p8 "cart.p8"` | PICO-8: take the sprite sheet, sprite flags and map from a `.p8` cart (implies `--#api pico8`). |
 | `--#rate 11025` \| `22050` \| `44100` | Sample rate of the sound synthesized from a PICO-8 or TIC-80 cart (default 22050; `--#p8rate` is the old name; see [doc/PICO8.md](doc/PICO8.md#sound)). |

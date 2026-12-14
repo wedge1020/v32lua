@@ -12,6 +12,9 @@ bool          g_cli_titleopt_set  = false;
 bool          g_cli_api_set       = false;
 bool          g_cli_rate_set    = false;
 bool          g_cli_title_set     = false;
+// The assembler the build scripts run: --assembler, else --#assembler, else "assemble"
+char          g_assembler[64]     = "assemble";
+bool          g_cli_assembler_set = false;
 
 // Switches the compiler into one API mode: shared by the --#api hint, the
 // --api command-line option and API auto-detection. False for an unknown name.
@@ -156,13 +159,13 @@ CARTresource *cart_resource_append_generated (CARTresource **head, CARTresource 
 static const char *const k_known_hints[] = {
     "api", "p8", "rate", "p8rate", "bezel", "keyboard", "mouse", "gc", "gc-check",
     "int", "float", "fast-circles", "skip-fn", "hook-fn", "bdr-step", "allow-float-as-clearcolor",
-    "version", "title", "titleopt", "no-diff-opt-title",
+    "version", "title", "titleopt", "no-diff-opt-title", "assembler",
     "texture", "sound", "tilemap", "include", NULL
 };
 // Hints that need a value after their name.
 static const char *const k_valued_hints[] = {
     "api", "p8", "rate", "p8rate", "bezel", "keyboard", "mouse", "gc",
-    "skip-fn", "hook-fn", "bdr-step", "version", NULL
+    "skip-fn", "hook-fn", "bdr-step", "version", "assembler", NULL
 };
 
 static bool hint_in_list (const char *const *list, const char *name)
@@ -427,6 +430,16 @@ ASTNode *make_node_cart_hint (const char *raw_hint)
                 snprintf(cart_title_opt, sizeof(cart_title_opt), "%.*s", (int) sizeof(cart_title_opt) - 1, title_buf);
             }
             node->as.cart_hint.value = strdup(title_buf);
+        }
+    }
+    else if (strcmp(action, "assembler") == 0) {
+        // e.g., --#assembler "v32as": the assembler Make.sh / Make.bat / the
+        // Makefile run (their ASSEMBLER variable still overrides it)
+        char name_buf[64] = {0};
+        if (sscanf(raw_hint, "%*s \"%63[^\"]\"", name_buf) == 1 || sscanf(raw_hint, "%*s %63s", name_buf) == 1) {
+            if (!g_cli_assembler_set)     // --assembler on the command line wins
+                snprintf(g_assembler, sizeof(g_assembler), "%s", name_buf);
+            node->as.cart_hint.value = strdup(name_buf);
         }
     }
     else if (strcmp(action, "no-diff-opt-title") == 0) {

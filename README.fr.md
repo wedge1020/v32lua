@@ -356,6 +356,9 @@ modification (`--opt=valeur` fonctionne aussi) :
 * `--titleopt "texte"` : Titre de la cartouche optimisée (`programOpt.xml`).
   Sans elle : l'indice `--#titleopt`, sinon le titre de la cartouche suivi
   de ` [optimized]`.
+* `--assembler NOM` : l'assembleur que lancent `Make.sh`, `Make.bat` et le
+  `Makefile` (par défaut : l'indice `--#assembler`, sinon `assemble`). `v32as`
+  convient tel quel (`--v32as` équivaut à `--assembler v32as`) ; `ASSEMBLER` dans l'environnement des scripts l'emporte.
 * `--no-diff-opt-title` : la cartouche optimisée reçoit exactement le même
   titre que la normale (un `--titleopt` / `--#titleopt` explicite l'emporte
   toujours).
@@ -558,6 +561,7 @@ Indices pris en charge :
 | `--#title "TITRE"` | Définit le titre de la cartouche. |
 | `--#titleopt "TITRE"` | Définit le titre de la cartouche optimisée (`gameOpt.xml`) ; par défaut, le titre de la cartouche suivi de ` [optimized]`. |
 | `--#no-diff-opt-title` | La cartouche optimisée garde le même titre que la normale (un `--#titleopt` explicite l'emporte toujours). |
+| `--#assembler "v32as"` | L'assembleur que lancent les scripts de construction, sauf si `--assembler` est donné (`ASSEMBLER` dans leur environnement l'emporte toujours). |
 | `--#api "tic80"` / `--#api "pico8"` | Sélectionne une couche de compatibilité d'API (voir ci-dessus). |
 | `--#p8 "cart.p8"` | PICO-8 : prend la planche de sprites, les drapeaux de sprites et la carte d'une cartouche `.p8` (implique `--#api pico8`). |
 | `--#rate 11025` \| `22050` \| `44100` | Fréquence d'échantillonnage du son synthétisé à partir d'une cartouche PICO-8 ou TIC-80 (22050 par défaut ; `--#p8rate` est l'ancien nom ; voir [doc/PICO8.md](doc/PICO8.md#sound)). |

@@ -62,7 +62,8 @@ proj t2
 has t2/Make.sh '"$V32LUA" --no-build-scripts --rate 44100 -o obj/game.asm src/game.lua || abort_build'
 has t2/Make.sh '"$TEXCONV" src/textures/ship.png -o obj/ship.vtex || abort_build'
 has t2/Make.sh '"$SNDCONV" src/sounds/vroom.wav -o obj/vroom.vsnd || abort_build'
-has t2/Make.sh 'assemble obj/game.asm -o obj/game.vbin || abort_build'
+has t2/Make.sh 'ASSEMBLER="${ASSEMBLER:-assemble}"'
+has t2/Make.sh '"$ASSEMBLER" obj/game.asm -o obj/game.vbin || abort_build'
 has t2/Make.sh '"$PACKROM" obj/game.xml -o bin/game.v32 || abort_build'
 has t2/Make.sh 'command -v "$V32OPT"'
 has t2/Make.sh 'V32OPT_FLAGS="${V32OPT_FLAGS:--O3}"'
@@ -263,6 +264,51 @@ printf '%s\n' '--#texture F "f.png"' '--#sound C "c.mp3"' 'function error_handle
 v32lua -w -b --build-scripts=sh,make bios.lua >/dev/null 2>&1 || no "BIOS with an .mp3"
 has Make.sh '"$MEDIACONV" c.mp3 -o c.vsnd --bios'
 has Makefile 'c.mp3 -o c.vsnd --bios'
+
+# ---- --assembler / --#assembler: the assembler the scripts run (ASSEMBLER overrides both)
+rm -rf asm1; mkdir -p asm1; cd asm1
+printf '%s\n' '--#assembler "v32as"' 'function main() while true do system.wait() end end' > g.lua
+v32lua --build-scripts=sh,bat,make -o g.asm g.lua > err.txt 2>&1 || no "--#assembler: compile: $(cat err.txt)"
+hasnt err.txt 'unknown hint'
+has Make.sh 'ASSEMBLER="${ASSEMBLER:-v32as}"'
+has Make.sh '"$ASSEMBLER" g.asm -o g.vbin || abort_build'
+has Make.bat 'if not defined ASSEMBLER set "ASSEMBLER=v32as"'
+has Make.bat '"%ASSEMBLER%" g.asm -o g.vbin || goto :failed'
+has Makefile 'ASSEMBLER ?= v32as'
+has Makefile '$(ASSEMBLER) g.asm -o g.vbin'
+rm -f Make.sh Make.bat Makefile
+v32lua --assembler myas --build-scripts=sh -o g.asm g.lua > err.txt 2>&1 || no "--assembler: $(cat err.txt)"
+has Make.sh 'ASSEMBLER="${ASSEMBLER:-myas}"'
+cp "$st/assemble" "$st/myas"; sed -i 's/echo "assemble/echo "myas/' "$st/myas"
+: > "$STUBLOG"; NO_OPT=1 ./Make.sh > log 2>&1 || no "--assembler: the script fails: $(cat log)"
+grep -q '^myas g.asm -o g.vbin' "$STUBLOG" || no "--assembler: myas not run: $(cat "$STUBLOG")"
+: > "$STUBLOG"; NO_OPT=1 ASSEMBLER=assemble ./Make.sh > log 2>&1
+grep -q '^assemble g.asm -o g.vbin' "$STUBLOG" || no "ASSEMBLER does not override: $(cat "$STUBLOG")"
+rm -f Make.sh
+v32lua --v32as --build-scripts=sh -o g.asm g.lua > err.txt 2>&1 || no "--v32as: $(cat err.txt)"
+has Make.sh 'ASSEMBLER="${ASSEMBLER:-v32as}"'
+cd "$work"
+
+# ---- a media hint whose file is missing, with a raw file beside it: chosen when the build runs
+rm -rf fb; mkdir -p fb/music; cd fb
+printf '%s\n' '--#sound tune "music/tune.m4a"' 'function main() while true do system.wait() end end' > g.lua
+printf 'RIFF' > music/tune.wav
+v32lua --build-scripts=sh,bat,make -o obj/g.asm g.lua > err.txt 2>&1 || no "fallback: compile: $(cat err.txt)"
+has Make.sh 'if [ -f music/tune.m4a ]; then'
+has Make.sh '"$MEDIACONV" music/tune.m4a -o obj/tune.vsnd || abort_build'
+has Make.sh '"$SNDCONV" music/tune.wav -o obj/tune.vsnd || abort_build'
+has Make.bat 'if exist music\tune.m4a ('
+has Makefile 'ifneq ($(wildcard music/tune.m4a),)'
+: > "$STUBLOG"; NO_OPT=1 ./Make.sh > log 2>&1 || no "fallback: Make.sh fails: $(cat log)"
+grep -q '^wav2vircon music/tune.wav' "$STUBLOG" || no "fallback: the .wav was not converted: $(cat "$STUBLOG")"
+: > "$STUBLOG"; NO_OPT=1 make > log 2>&1 || no "fallback: make fails: $(cat log)"
+sleep 1; printf 'M4A' > music/tune.m4a
+: > "$STUBLOG"; NO_OPT=1 make > log 2>&1 || no "fallback: make fails with the .m4a: $(cat log)"
+grep -q '^MEDIAtoVIRCON music/tune.m4a' "$STUBLOG" || no "fallback: make did not take the new .m4a: $(cat "$STUBLOG")"
+: > "$STUBLOG"; NO_OPT=1 ./Make.sh > log 2>&1 || no "fallback: Make.sh fails with the .m4a: $(cat log)"
+grep -q '^MEDIAtoVIRCON music/tune.m4a' "$STUBLOG" || no "fallback: Make.sh did not take the new .m4a: $(cat "$STUBLOG")"
+cd "$work"
+
 PATH=$OLDPATH; export PATH
 
 [ $fail = 0 ] && echo "build_scripts: OK"

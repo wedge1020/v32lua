@@ -370,7 +370,14 @@ static int32_t int_literal (ASTNode *node)
 void intmode_number (ASTNode *node, int dest_reg)
 {
     int32_t v = int_literal (node);
-    if (node->as.number.is_float)
+    // The stock assembler refuses the decimal -2147483648 ("number out of
+    // range for a 32-bit integer"), so the most negative integer is
+    // written in hexadecimal.
+    if (v == INT_MODE_MIN && node->as.number.is_float)
+        emit_asm ("MOV R%d, 0x80000000 ; %.9g as an integer\n", dest_reg, node->as.number.val);
+    else if (v == INT_MODE_MIN)
+        emit_asm ("MOV R%d, 0x80000000\n", dest_reg);
+    else if (node->as.number.is_float)
         emit_asm ("MOV R%d, %d ; %.9g as an integer\n", dest_reg, v, node->as.number.val);
     else
         emit_asm ("MOV R%d, %d\n", dest_reg, v);
@@ -501,7 +508,7 @@ static void emit_div_zero_guard (int dest, int rr, char *done)
     emit_asm ("ILT R%d, 0 ; negative dividend?\n", t);
     emit_asm ("MOV R%d, %d ; x / 0 = math.maxinteger\n", dest, INT_MODE_MAX);
     emit_asm ("JF R%d, %s\n", t, done);
-    emit_asm ("MOV R%d, %d ; -x / 0 = math.mininteger\n", dest, INT_MODE_MIN);
+    emit_asm ("MOV R%d, 0x80000000 ; -x / 0 = math.mininteger\n", dest);
     emit_asm ("JMP %s\n", done);
     emit_asm ("%s:\n", ok);
     unlock_register (t);
@@ -538,7 +545,7 @@ void intmode_binary (ASTNode *node, int dest_reg)
                 emit_asm ("ILT R%d, 0\n", t);
                 emit_asm ("MOV R%d, %d\n", dest_reg, INT_MODE_MAX);
                 emit_asm ("JF R%d, %s\n", t, done);
-                emit_asm ("MOV R%d, %d\n", dest_reg, INT_MODE_MIN);
+                emit_asm ("MOV R%d, 0x80000000 ; math.mininteger\n", dest_reg);
                 emit_asm ("%s:\n", done);
                 unlock_register (t);
                 break;
@@ -1109,7 +1116,7 @@ bool intmode_math_constant (const char *key, int dest_reg)
         return true;
     }
     if (strcmp (key, "mininteger") == 0) {
-        if (dest_reg != 0) emit_asm ("    MOV R%d, %d ; math.mininteger\n", dest_reg, INT_MODE_MIN);
+        if (dest_reg != 0) emit_asm ("    MOV R%d, 0x80000000 ; math.mininteger\n", dest_reg);
         return true;
     }
     return false;
