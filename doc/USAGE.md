@@ -594,9 +594,12 @@ conversion; a float key is truncated (`t[2.5]` is `t[2]`).
 `system.date`/`time`, `system.frames`/`cycles` and `color()` take and give
 integers directly. The drawing, sound and input functions (`spr`, `rect`,
 `rectfill`, `btn`, `key`, `mouse`, `kbd.*`, `music.*`, `sfx.*`,
-`tilemap.*`, `ioports.gpu.clear`/`draw`/`blending`, `rgba`, ...) take
+`tilemap.*`, `ioports.gpu.clear`/`draw`/`blending`, ...) take
 float arguments internally: an integer argument is converted at the call
-(exact up to 2^24) and their results come back as integers.
+(exact up to 2^24) and their results come back as integers. `rgba()`
+clamps an integer component to 0-255 with two integer instructions
+(`IMAX`/`IMIN`, no conversion); a float component (`rgba(0.5 * x, ...)`)
+is clamped and truncated in float as before. Same result either way.
 
 **Memory.** `--gc none`, `arena` and `marksweep` all work. The mark and
 sweep collector treats a number that happens to equal the address of a

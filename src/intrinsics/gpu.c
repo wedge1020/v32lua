@@ -197,7 +197,23 @@ static void rgba_push_component (ASTNode *arg, const char *fname, const char *na
     } else {
         int bound = allocate_register ();
         register_pinned[bound] = 1;
-        generate_asm (arg, reg);
+        // --int: a component that is an integer is clamped with IMAX/IMIN;
+        // only a value that is not a number takes the float path below
+        int int_id = -1;
+        const char *int_ctx = get_current_function_name ();
+        if (intmode_rgba_int_component (arg, reg)) {
+            int_id = get_next_label ();
+            emit_asm ("MOV R0, R%d\n", reg);
+            emit_asm ("AND R0, BOXED_TESTMASK\n");
+            emit_asm ("IEQ R0, NAN_VALUE\n");
+            emit_asm ("JT  R0, __%s_rgba_other_%d ; not a number: as before\n", int_ctx, int_id);
+            emit_asm ("IMAX R%d, 0 ; %s: %s >= 0 (--int)\n", reg, fname, name);
+            emit_asm ("IMIN R%d, 255 ; %s: %s <= 255 (--int)\n", reg, fname, name);
+            emit_asm ("JMP __%s_rgba_int_%d\n", int_ctx, int_id);
+            emit_asm ("__%s_rgba_other_%d:\n", int_ctx, int_id);
+        } else {
+            generate_asm (arg, reg);
+        }
         if (strcmp (name, "alpha") == 0) {
             // a nil alpha at run time is opaque, like a literal nil
             emit_asm ("MOV R%d, R%d\n", bound, reg);
@@ -213,6 +229,7 @@ static void rgba_push_component (ASTNode *arg, const char *fname, const char *na
         emit_asm ("MOV R%d, 255.0\n", bound);
         emit_asm ("FMIN R%d, R%d ; %s: %s <= 255\n", reg, bound, fname, name);
         emit_asm ("CFI R%d\n", reg);
+        if (int_id >= 0) emit_asm ("__%s_rgba_int_%d:\n", int_ctx, int_id);
         register_pinned[bound] = 0;
         unlock_register (bound);
     }

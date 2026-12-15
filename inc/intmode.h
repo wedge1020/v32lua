@@ -55,6 +55,7 @@ void  intmode_bitop           (ASTNode *node, int dest_reg);
 bool  intmode_compare_is_float (ASTNode *node);            // a comparison done in float
 ASTNode *intmode_wrap         (ASTNode *e);               // __intmode_float(e)
 void  intmode_unwrap          (ASTNode *w);               // frees a wrapper, e untouched
+bool  intmode_rgba_int_component (ASTNode *arg, int reg);   // rgba() component under --int: the integer, no CIF
 bool  intmode_emu_begin       (void);                     // float-mode generator on
 void  intmode_emu_end         (bool saved);
 int   intmode_call_intrinsic  (ASTNode *node, const char *name, int dest_reg);

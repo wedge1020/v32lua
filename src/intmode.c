@@ -918,6 +918,28 @@ static void emit_api_argument (ASTNode *w, int reg, bool raw)
     if (emu) { g_int_mode = false; g_intmode_floatemu = true; }
 }
 
+// rgba() under --int (the float generator reused): when `arg` is the
+// wrapper of a component that is an integer-mode expression, its value is
+// left in `reg` as the integer-mode code made it (no CIF), and true is
+// returned; the caller clamps a number to 0..255 with IMAX/IMIN and sends
+// anything else down the float path as before. False: not such a wrapper
+// (a float expression, or not --int), nothing is emitted.
+bool intmode_rgba_int_component (ASTNode *arg, int reg)
+{
+    if (!g_intmode_floatemu || arg == NULL || arg->type != NODE_FUNCTION_CALL) return false;
+    char buf[256] = {0};
+    const char *n = call_name (arg, buf);
+    if (n == NULL || strcmp (n, VALUE_WRAPPER) != 0) return false;
+    ASTNode *a = arg->as.call.args_head;
+    if (a == NULL || expr_is_float (a)) return false;
+    bool emu = !g_int_mode;
+    if (emu) { g_int_mode = true; g_intmode_floatemu = false; }
+    generate_asm (a, reg);
+    ensure_in_register (reg);
+    if (emu) { g_int_mode = false; g_intmode_floatemu = true; }
+    return true;
+}
+
 // A value the float code gave back (register r, or the memory slot `slot`
 // through r): a number becomes an integer, anything else stays.
 static void emit_api_result (int r, int scratch, const char *slot)

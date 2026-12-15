@@ -619,9 +619,12 @@ tarjeta de memoria, `system.date`/`time`, `system.frames`/`cycles` y
 `color()` toman y dan enteros directamente. Las funciones de dibujo,
 sonido y entrada (`spr`, `rect`, `rectfill`, `btn`, `key`, `mouse`,
 `kbd.*`, `music.*`, `sfx.*`, `tilemap.*`,
-`ioports.gpu.clear`/`draw`/`blending`, `rgba`, ...) trabajan con floats
+`ioports.gpu.clear`/`draw`/`blending`, ...) trabajan con floats
 por dentro: un argumento entero se convierte en la llamada (exacto hasta
-2^24) y sus resultados vuelven como enteros.
+2^24) y sus resultados vuelven como enteros. `rgba()` limita un
+componente entero a 0-255 con dos instrucciones enteras (`IMAX`/`IMIN`,
+sin conversión); un componente float (`rgba(0.5 * x, ...)`) se limita y
+trunca en float como antes. El resultado es el mismo.
 
 **Memoria.** `--gc none`, `arena` y `marksweep` funcionan. El recolector
 de marcado y barrido trata un número que coincide con la dirección de un

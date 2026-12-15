@@ -637,9 +637,13 @@ mémoire, `system.date`/`time`, `system.frames`/`cycles` et `color()`
 prennent et rendent directement des entiers. Les fonctions de dessin, de
 son et d'entrée (`spr`, `rect`, `rectfill`, `btn`, `key`, `mouse`,
 `kbd.*`, `music.*`, `sfx.*`, `tilemap.*`,
-`ioports.gpu.clear`/`draw`/`blending`, `rgba`, ...) travaillent en
+`ioports.gpu.clear`/`draw`/`blending`, ...) travaillent en
 flottants : un argument entier est converti à l'appel (exact jusqu'à
-2^24) et leurs résultats reviennent en entiers.
+2^24) et leurs résultats reviennent en entiers. `rgba()` borne une
+composante entière à 0-255 avec deux instructions entières
+(`IMAX`/`IMIN`, sans conversion) ; une composante flottante
+(`rgba(0.5 * x, ...)`) est bornée et tronquée en flottant comme avant.
+Le résultat est le même.
 
 **Mémoire.** `--gc none`, `arena` et `marksweep` fonctionnent. Le
 ramasse-miettes par marquage et balayage traite un nombre égal à
