@@ -217,12 +217,60 @@ __gc_scan_block:
     AND  R9, GC_SIZE
     IADD R9, R0                  ; R9 = its end
 __gc_scan_block_loop:
+;#if INTMODE
+    ;; (--int only: float bits cannot be told from addresses this way)
+    ;; eight words at a time: when the largest is under HEAP_START + 2 none of
+    ;; them is a pointer (a pointer is a raw address above that, or a boxed
+    ;; value, 0x7Fxxxxxx; everything smaller, negative numbers too, is a number)
+    MOV  R0, R9
+    ISUB R0, R8
+    ILT  R0, 8
+    JT   R0, __gc_scan_block_one
+    MOV  R0, [R8]
+    MOV  R1, [R8+1]
+    IMAX R0, R1
+    MOV  R1, [R8+2]
+    IMAX R0, R1
+    MOV  R1, [R8+3]
+    IMAX R0, R1
+    MOV  R1, [R8+4]
+    IMAX R0, R1
+    MOV  R1, [R8+5]
+    IMAX R0, R1
+    MOV  R1, [R8+6]
+    IMAX R0, R1
+    MOV  R1, [R8+7]
+    IMAX R0, R1
+    ISUB R0, HEAP_START
+    ILT  R0, 2
+    JF   R0, __gc_scan_block_one
+    IADD R8, 8
+    JMP  __gc_scan_block_loop
+__gc_scan_block_one:
+;#endif
     MOV  R0, R8
     IGE  R0, R9
     JT   R0, __gc_scan_block_end
     MOV  R0, [R8]
+;#if INTMODE
+    MOV  R1, R0
+    ISUB R1, HEAP_START
+    ILT  R1, 2
+    JT   R1, __gc_scan_block_skip
+    MOV  R1, R0
+    IEQ  R1, BOXED_NIL            ; (the free slots of hash and array parts)
+    JT   R1, __gc_scan_block_skip
+;#endif
     CALL __gc_mark_value
+;#if INTMODE
+__gc_scan_block_skip:
+;#endif
     IADD R8, 1
+;#if INTMODE
+    MOV  R0, R8
+    AND  R0, 7
+    JT   R0, __gc_scan_block_one  ; the rest of a group that holds a pointer
+;#endif
     JMP  __gc_scan_block_loop
 __gc_scan_block_end:
     RET
@@ -277,6 +325,11 @@ __gc_mark_value:
     JMP  __gc_mark_addr
 __gc_mark_value_string:
     AND  R0, 0x003FFFFF
+;#if INTMODE
+    MOV  R1, R0
+    ILT  R1, HEAP_START          ; nil, false, true: no block
+    JT   R1, __gc_mark_value_none
+;#endif
     PUSH R0
     CALL __gc_mark_addr
     POP  R0

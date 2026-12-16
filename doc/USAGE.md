@@ -605,6 +605,9 @@ is clamped and truncated in float as before. Same result either way.
 sweep collector treats a number that happens to equal the address of a
 heap block as a reference (it is conservative), so such a block lives
 until the number changes. `collectgarbage("count")` gives whole KB.
+A collection is quicker than in float mode: arrays of small numbers are
+skipped eight words at a time, so a program whose live data is mostly
+numbers (a tile map) pauses for less than half as long.
 
 **Things to know.** `__rawasm__` code sees integers, not floats. Lua
 functions take integer parameters, so `lib/math.lua`'s C-style wrappers

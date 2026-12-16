@@ -650,6 +650,10 @@ ramasse-miettes par marquage et balayage traite un nombre égal à
 l'adresse d'un bloc du tas comme une référence (il est conservateur) : ce
 bloc vit tant que le nombre ne change pas. `collectgarbage("count")` donne
 des Ko entiers.
+En mode entier, une collecte est plus rapide qu'en mode flottant : les
+tableaux de petits nombres sont sautés huit mots à la fois, si bien qu'un
+programme dont les données vivantes sont surtout des nombres (une carte de
+cases) s'arrête moins de la moitié du temps.
 
 **À savoir.** Le code `__rawasm__` voit des entiers, pas des flottants.
 Les fonctions Lua reçoivent des paramètres entiers, donc les enveloppes

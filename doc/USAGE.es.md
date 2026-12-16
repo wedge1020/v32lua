@@ -631,6 +631,10 @@ de marcado y barrido trata un número que coincide con la dirección de un
 bloque del montón como una referencia (es conservador), así que ese
 bloque vive hasta que el número cambie. `collectgarbage("count")` da KB
 enteros.
+En modo entero una recolección es más rápida que en modo float: las tablas
+de números pequeños se saltan de ocho en ocho palabras, así que un programa
+cuyos datos vivos son sobre todo números (un mapa de casillas) se detiene
+menos de la mitad del tiempo.
 
 **A tener en cuenta.** El código `__rawasm__` ve enteros, no floats. Las
 funciones Lua reciben parámetros enteros, así que los envoltorios al
