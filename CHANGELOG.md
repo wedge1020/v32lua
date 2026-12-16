@@ -1,5 +1,10 @@
 # Changelog
 
+## 20261216-dev
+- **Fix: clang's `-Wsometimes-uninitialized` warning in `intmode_binary()`** (`variable 'rr' is used uninitialized whenever switch default is taken`). `rr` (the register of the right operand, -1 for none) now starts at -1. The `default:` branch is an internal error that ends the compiler (`compiler_error()` exits), so the uninitialized value was never read and no program was compiled wrongly; 0, the value clang suggests, would have meant "release R0". `src/intmode.c`.
+- **Fix: the "unknown hint" warning lists `--#assembler`** among the known hints (the hint itself, new in 20261214-dev, always worked). `src/ast.c`. Test: `tests/hints/hints.sh`.
+- The generated code is unchanged: every program in `testing/` and `demos/` compiles to byte-identical assembly (default mode, `--gc arena`, `--gc marksweep`, `--int`).
+
 ## 20261215-dev
 - **Integer mode: a mark-and-sweep collection takes about a third of the time.** The mark phase called `__gc_mark_value` on every word of every live block. In integer mode `__gc_scan_block` now takes the largest of eight words (`IMAX`) and skips all eight when it is below the first possible block address, since a reference is either a raw address above that or a boxed value (`0x7Fxxxxxx`); a group that may hold a reference is looked at word by word, with small numbers and `nil` rejected inline, and `nil` / `false` / `true` no longer go through the search for a block around a string (`__gc_mark_inside`). ARCAVITA (about 58,000 live words, mostly the map's arrays of numbers, through v32opt -O3): a collection at the same point takes 492,000 cycles instead of 1,723,000, 2.0 frames instead of 6.9. What is marked is the same. Float mode cannot do this (a float's bits are large) and is unchanged: every program in `testing/` compiles to byte-identical float assembly, in `--gc none`, `arena` and `marksweep`. `src/runtime/marksweep.s`. Test: `testing/intmode/08_int_gc_scan.lua` (a reference at every third position of arrays of 1 to 40 words, among numbers that are and are not skipped).
 - Docs: `doc/USAGE.md` (en/es/fr), section 8.

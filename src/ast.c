@@ -228,7 +228,7 @@ static void check_hint_syntax (const char *action, int tokens, const char *raw_h
         compiler_warning (ERR_SEMANTIC, yylineno,
             "unknown hint '--#%s' ignored (known hints: api, p8, title, titleopt, version, texture, "
             "sound, tilemap, include, rate, bezel, keyboard, mouse, gc, gc-check, int, float, fast-circles, "
-            "skip-fn, hook-fn, bdr-step, allow-float-as-clearcolor, no-diff-opt-title); "
+            "skip-fn, hook-fn, bdr-step, allow-float-as-clearcolor, no-diff-opt-title, assembler); "
             "to write a plain comment, put a space after the dashes: -- #...", action);
     }
 }

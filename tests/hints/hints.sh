@@ -51,6 +51,7 @@ printf '%s\n%s\n' '--#include lib.lua' "$body" > h5.lua;   bad hint_include   '-
 printf '%s\n%s\n' '--#title My Game' "$body" > h6.lua;     ok  hint_title h6.lua -o h6.asm; warns hint_title '--#title: expected the text in double quotes'
 grep -q 'title="h6"' h6.xml || no "hint_title: the cart title should stay the file name"
 printf '%s\n%s\n' '--#frobnicate on' "$body" > h7.lua;    ok  hint_unknown h7.lua -o h7.asm; warns hint_unknown "unknown hint '--#frobnicate'"
+warns hint_unknown ', assembler)'    # the list in the message names the newest hint too
 printf '%s\n%s\n' '--#rate' "$body" > h8.lua;             ok  hint_novalue h8.lua -o h8.asm; warns hint_novalue '--#rate: missing value'
 printf '%s\n%s\n' '--########## banner' "$body" > h9.lua; ok  hint_banner h9.lua -o h9.asm;  quiet hint_banner 'unknown hint'
 printf '%s\n%s\n' '--#title "Fine"' "$body" > h10.lua;    ok  hint_fine h10.lua -o h10.asm;  quiet hint_fine 'Warning'

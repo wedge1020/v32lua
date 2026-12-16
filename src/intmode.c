@@ -522,7 +522,7 @@ void intmode_binary (ASTNode *node, int dest_reg)
         emit_asm ("CFI R%d ; float -> integer\n", dest_reg);
         return;
     }
-    int rr; int32_t imm = 0;
+    int rr = -1; int32_t imm = 0;    // rr < 0: no register to unlock at the end
     char src[32], done[128];
     bool lit = false;
     switch (node->type) {
