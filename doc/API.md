@@ -32,6 +32,7 @@ itself has neither; see
   - [ioports.\* — every hardware port](#ioports--every-hardware-port)
   - [Standard library](#standard-library)
 - [Sound: music.\* / sfx.\*](#sound-music--sfx)
+- [Tone synth: synth.\*](#tone-synth-synth)
 - [ioports.spu.cmd() — the raw escape hatch](#ioportsspucmd--the-raw-escape-hatch)
 - [Boolean IO ports](#boolean-io-ports)
 - [System: system.\*](#system-system)
@@ -117,6 +118,8 @@ function behind it. A function of your own with the same name (`spr`,
 | `music.volume(vol [, ch])` | nil | Channel volume. |
 | `sfx.play(snd [, ch [, vol [, speed]]])` | channel | Plays an effect on the next of channels 1–15. |
 | `sfx.stop([ch])`, `sfx.volume(vol [, ch])` | nil | Stops effects (channels 1–15), sets volume. |
+| `synth.play(BANK.song)`, `synth.sfx(BANK.sfx)` | nil | V32SYNTH (`--#tone`): plays a song or an effect written as notes in a `.tone` file. [Details](#tone-synth-synth) |
+| `synth.note(voice, BANK.inst, note [, frames [, vol]])`, `synth.stop([cue])`, `synth.volume(v)`, `synth.playing([cue])` | nil / boolean | One note on a synth voice, stop, master volume 0–15, is it playing. |
 | `ioports.spu.cmd(mode)` (or `.command`) | nil | Raw SPU command on the selected channel. [Details](#ioportsspucmd--the-raw-escape-hatch) |
 
 *Tilemaps, memory card, system*
@@ -509,6 +512,56 @@ used as a loop variable, declared as a parameter, or mentioned in inline asm
 anywhere in the AST.
 
 ---
+
+## Tone synth: synth.\*
+
+With a `--#tone NAME "file.tone"` hint, the program carries music and sound
+effects as notes (a `.tone` file: instruments, and songs written in MML)
+instead of recordings, and a small player in the cartridge plays them on SPU
+channels 4–15. The format, the player and the measurements are in
+[V32SYNTH.md](V32SYNTH.md).
+
+```
+synth.play(CUE)                              start a song (stops the one playing)
+synth.sfx(CUE)                               start an effect on the next effect voice
+synth.stop([CUE])                            stop that cue, or everything the synth plays
+synth.note(VOICE, INST, NOTE [, FRAMES [, VOL]])
+synth.volume(V)                              master volume 0..15 (default 15)
+synth.playing([CUE])                         -> boolean (no CUE: any song)
+```
+
+* `CUE` is `NAME.song` or `NAME.sfx`, `INST` is `NAME.instrument`: numbers
+  the compiler fills in from the `.tone` file (no table exists at run time).
+  A name that is not in the file is a compile error listing the names that
+  are.
+* `synth.note`: `VOICE` 1–12 (1–8 are the music voices, 9–12 the effect
+  voices), `NOTE` a MIDI note number (60 = middle C, 69 = A 440 Hz; 0
+  releases the voice), `FRAMES` how long before the release (0 or none:
+  until the next note), `VOL` 0–15 (default 15).
+* The synth uses SPU channels 4–15. With `--#tone`, `sfx.play()` without a
+  channel goes round robin over channels 1–3 only; `music.play()` stays on
+  channel 0.
+* Without `--#tone`, any `synth.*` call is a compile error. A function or
+  table of your own called `synth` replaces these.
+* Works in float and integer mode (`--int`). Not in PICO-8 or TIC-80 mode.
+
+```lua
+--#tone tunes "chiptune.tone"
+
+function main()
+    synth.play(tunes.theme)
+    while true do
+        if btnp(5) then synth.sfx(tunes.coin) end
+        if btnp(8) then synth.note(8, tunes.arp, 64, 20) end   -- Y: an E4
+        system.wait()
+    end
+end
+```
+
+`v32tone render chiptune.tone theme theme.wav` plays a song to a WAV file
+without building a cartridge; `v32tone check chiptune.tone` gives its size
+and warns when it is too loud or a channel drifts. A full example is
+`demos/synth`.
 
 ## ioports.spu.cmd() — the raw escape hatch
 

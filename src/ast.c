@@ -160,7 +160,7 @@ static const char *const k_known_hints[] = {
     "api", "p8", "rate", "p8rate", "bezel", "keyboard", "mouse", "gc", "gc-check",
     "int", "float", "fast-circles", "skip-fn", "hook-fn", "bdr-step", "allow-float-as-clearcolor",
     "version", "title", "titleopt", "no-diff-opt-title", "assembler",
-    "texture", "sound", "tilemap", "include", NULL
+    "texture", "sound", "tilemap", "tone", "include", NULL
 };
 // Hints that need a value after their name.
 static const char *const k_valued_hints[] = {
@@ -192,7 +192,7 @@ static bool hint_has_quoted_path (const char *raw)
 static void check_hint_syntax (const char *action, int tokens, const char *raw_hint)
 {
     if (strcmp (action, "texture") == 0 || strcmp (action, "sound") == 0 ||
-        strcmp (action, "tilemap") == 0)
+        strcmp (action, "tilemap") == 0 || strcmp (action, "tone") == 0)
     {
         if (!hint_has_quoted_path (raw_hint)) {
             compiler_error (ERR_SEMANTIC, yylineno,
@@ -227,7 +227,7 @@ static void check_hint_syntax (const char *action, int tokens, const char *raw_h
     {
         compiler_warning (ERR_SEMANTIC, yylineno,
             "unknown hint '--#%s' ignored (known hints: api, p8, title, titleopt, version, texture, "
-            "sound, tilemap, include, rate, bezel, keyboard, mouse, gc, gc-check, int, float, fast-circles, "
+            "sound, tilemap, tone, include, rate, bezel, keyboard, mouse, gc, gc-check, int, float, fast-circles, "
             "skip-fn, hook-fn, bdr-step, allow-float-as-clearcolor, no-diff-opt-title, assembler); "
             "to write a plain comment, put a space after the dashes: -- #...", action);
     }
@@ -494,6 +494,11 @@ ASTNode *make_node_cart_hint (const char *raw_hint)
 
         // No node->as.cart_hint.name/.resource_id set -- NAME stays a
         // compile-time-only token, never a Lua-visible value.
+    }
+    // --#tone NAME "music.tone": a V32SYNTH bank (src/synth.c). NAME.member
+    // is a compile-time number, like a tilemap's name.
+    else if (strcmp (action, "tone") == 0 && tokens == 3) {
+        synth_hint (param1, param2, yylineno);
     }
 
     return node;

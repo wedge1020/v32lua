@@ -226,6 +226,24 @@
     runtime_v32mouse_end:
 #endif
 
+/* --- V32SYNTH: tone synth player (--#tone, synth.*) --- */
+#ifdef __APPLE__
+    .global _runtime_synth_start
+    _runtime_synth_start:
+#else
+    .global runtime_synth_start
+    runtime_synth_start:
+#endif
+    .incbin "runtime/synth.s"
+    .byte 0
+#ifdef __APPLE__
+    .global _runtime_synth_end
+    _runtime_synth_end:
+#else
+    .global runtime_synth_end
+    runtime_synth_end:
+#endif
+
 /* --- PICO-8 API (all-or-nothing) --- */
 #ifdef __APPLE__
     .global _runtime_pico8_start

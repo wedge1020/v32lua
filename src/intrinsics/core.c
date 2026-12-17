@@ -602,6 +602,13 @@ int try_emit_call_intrinsic(ASTNode *node, int dest_reg) {
         return 0;
     }
 
+    // synth.* -- V32SYNTH (--#tone, synth.c, runtime/synth.s). A program's
+    // own `synth` global or function keeps the name.
+    if (strncmp(func_name, "synth.", 6) == 0 && resolve_symbol ("synth") == NULL &&
+        resolve_function_symbol ("synth") == NULL) {
+        return emit_synth_intrinsic (node, dest_reg, func_name);
+    }
+
     // arena.* -- --gc arena (gc.c, runtime/arena.s), every API mode. A
     // program's own `arena` global or table keeps the name.
     if (strncmp(func_name, "arena.", 6) == 0 && resolve_symbol ("arena") == NULL &&
@@ -1854,6 +1861,15 @@ int  try_emit_table_get_intrinsic (ASTNode *table_expr, ASTNode *key_expr, int d
 
     if (key_expr == NULL || key_expr->type != NODE_STRING) {
         return 0;
+    }
+
+    // --#tone NAME: NAME.song / NAME.sfx / NAME.instrument are compile-time
+    // numbers (synth.c). A program's own NAME global keeps the name.
+    if (strchr(base_path, '.') == NULL && synth_is_bank(base_path) &&
+        resolve_symbol(base_path) == NULL) {
+        synth_emit_member(base_path, key_expr->as.string_val.value, dest_reg,
+                          key_expr->line_number > 0 ? key_expr->line_number : yylineno);
+        return 1;
     }
 
     // --- Compile-time math constants: math.pi / math.e / math.huge ---

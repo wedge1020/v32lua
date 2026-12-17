@@ -811,7 +811,7 @@ static void dep_add (char ***list, int *n, const char *path)
     (*list)[(*n)++] = dup_or_die (path);
 }
 
-// A make rule: `target` depends on the source, the files --#include pulled in, the --#tilemap files and the
+// A make rule: `target` depends on the source, the files --#include pulled in, the --#tilemap and --#tone files and the
 // bezel art -- everything the compiler read -- with an empty rule for each of those, so that a deleted one does
 // not stop make.  0, or -1 with errno set.
 int write_dep_file (const char *file, const char *target_name, const char *input)
@@ -827,6 +827,7 @@ int write_dep_file (const char *file, const char *target_name, const char *input
         dep_add (&deps, &n, path);
         free (path);
     }
+    for (int i = 0; synth_bank_path (i) != NULL; i++) dep_add (&deps, &n, synth_bank_path (i));
     if (pico8_bezel_file != NULL && pico8_bezel_enabled && runtime_req.needs_pico8)
     {
         char *beside = path_beside (input, pico8_bezel_file);

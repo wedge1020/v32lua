@@ -1,0 +1,16 @@
+# V32SYNTH test bank (testing/synth): small on purpose, the numbers in the
+# tests below are worked out from it.
+tempo 120
+
+instrument sq   wave=square   vol=1 adsr=0,0,1,0
+instrument tri  wave=triangle vol=1 adsr=2,4,0.5,6
+instrument hat  wave=noise    pitch=c8 adsr=0,3,0,0
+
+song tune loop
+1: @sq  o4 l4 c e g >c
+2: @tri o3 l2 c g
+end
+
+sfx ping
+1: @sq o5 l16 c e g
+end

@@ -96,6 +96,7 @@ tests:
 	@$(MAKE) -C v32stdapi tests
 	@$(MAKE) -C gc tests
 	@$(MAKE) -C intmode tests
+	@$(MAKE) -C synth tests
 
 # Clean target drops all generated assembly and binary test files
 clean:

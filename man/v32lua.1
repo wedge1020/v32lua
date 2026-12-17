@@ -1,4 +1,4 @@
-.TH V32LUA 1 "December 2026" "v32lua 20261216-dev" "User Commands"
+.TH V32LUA 1 "December 2026" "v32lua 20261217-dev" "User Commands"
 .SH NAME
 v32lua \- compile a subset of Lua to Vircon32 assembly and cartridge XML
 .SH SYNOPSIS
@@ -581,7 +581,7 @@ variable swapping without user temporaries;
 string interpolation of Lua variables; a native, zero-cost hardware
 intrinsic surface
 .RI ( ioports.gpu.* ", " ioports.spu.* ", " ioports.inp.* ", "
-.IR music.*/sfx.* ", " tilemap.* ", " system.* );
+.IR music.*/sfx.* ", " synth.* ", " tilemap.* ", " system.* );
 TIC-80- and PICO-8-compatible API layers, selected
 per-cartridge with a
 .B \-\-#api
@@ -774,7 +774,7 @@ Cartridge metadata and resources are declared with
 line comments, parsed by the preprocessor stage and used to generate
 the companion XML file:
 .BR \-\-#version ", " \-\-#title ", " \-\-#titleopt ", " \-\-#no\-diff\-opt\-title ", " \-\-#assembler ", " \-\-#api ", " \-\-#texture ,
-.BR \-\-#sound ", " \-\-#tilemap ", " \-\-#p8 ", " \-\-#rate ,
+.BR \-\-#sound ", " \-\-#tilemap ", " \-\-#tone ", " \-\-#p8 ", " \-\-#rate ,
 .BR \-\-#bezel ", " \-\-#fast\-circles ", " \-\-#keyboard ,
 .BR \-\-#gc ", " \-\-#gc\-check ", " \-\-#mouse ", and " \-\-#include .
 The XML names the
@@ -800,6 +800,17 @@ A
 .BR \-\-#tilemap
 path is read relative to the folder of the source file, like the texture
 and sound paths.
+.B \-\-#tone
+.I NAME
+.RI \(dq file.tone \(dq
+adds V32SYNTH music and sound effects written as notes
+.RB ( synth.play ( NAME.song ),
+.BR synth.sfx ", " synth.note );
+the compiler writes one small
+.I .vsnd
+per waveform next to the assembly and adds it to the XML
+(see doc/V32SYNTH.md and
+.BR v32tone ).
 A hint that cannot be read is reported: an unreadable
 .BR \-\-#texture ", " \-\-#sound ", " \-\-#tilemap " or " \-\-#include
 (a path without double quotes, for instance) is an error; a

@@ -1047,7 +1047,12 @@ _vircon32_sfx_auto_channel:
     MOV   R2, R1
     IADD  R2, 1
     MOV   R3, R2
+;#if SYNTH
+    ;; (1 -> 3 -> 1 with --#tone: V32SYNTH keeps channels 4..15)
+    IGT   R3, 3
+;#else
     IGT   R3, 15
+;#endif
     JF    R3, _vircon32_sfx_store_cursor
     MOV   R2, 1
 

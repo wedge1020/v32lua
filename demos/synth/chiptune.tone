@@ -1,0 +1,48 @@
+# chiptune.tone -- the V32SYNTH demo bank (demos/synth)
+#
+# One file holds the instruments, a looping song and three sound effects.
+# The compiler turns it into a few tables in the cartridge and one short
+# looped sound per waveform; the cartridge plays it note by note.
+#
+# Preview it without a cartridge:   v32tone render chiptune.tone theme theme.wav
+# Check what it costs:              v32tone check chiptune.tone
+
+tempo 132
+
+# ---- instruments ---------------------------------------------------------
+#             wave           volume  attack,decay,sustain,release (frames)
+instrument lead  wave=pulse25 vol=0.6 adsr=1,8,0.6,10 vibrato=0.15,6,12
+instrument echo  wave=pulse12 vol=0.3 adsr=1,6,0.5,8  detune=0.08
+instrument bass  wave=nestri  vol=0.8 adsr=0,4,0.8,3
+instrument arp   wave=square  vol=0.3  adsr=0,10,0.4,4 arp=0,4,7 arpspeed=2
+instrument kick  wave=sine    vol=0.8 adsr=0,6,0,0   slide=-1.6 pitch=c3
+instrument snare wave=noise   vol=0.5 adsr=0,7,0,0   pitch=c6
+instrument hat   wave=noise   vol=0.3  adsr=0,2,0,0  pitch=c8
+
+# ---- the song ------------------------------------------------------------
+song theme loop
+1: @lead o4 l8 q7 [e g a >c< b a g e  d e g a g e d c]2  [a >c d e d c< a g  e g a b >c4< g4]2
+2: @bass o2 l8 q6 [c c >c< c  a a >a< a  f f >f< f  g g >g< g]4
+3: @arp  o4 l4    [c a f g]8
+4: @kick l4 o3 [c c c c]8
+5: @hat  l8 o8 [r c r c r c r c]8
+6: @snare l4 o6 [r c r c]8
+7: @echo o4 l8 q7 [e g a >c< b a g e  d e g a g e d c]2  [a >c d e d c< a g  e g a b >c4< g4]2
+end
+
+# ---- sound effects -------------------------------------------------------
+instrument blip  wave=square vol=0.6 adsr=0,4,0.7,4 slide=0.8
+instrument boom  wave=noise  vol=0.9 adsr=0,20,0,0 slide=-0.4 pitch=c7
+instrument zap   wave=saw    vol=0.5 adsr=0,12,0,0 slide=-2
+
+sfx coin
+1: @blip o6 l32 b >e8
+end
+
+sfx jump
+1: @zap o5 l8 c
+end
+
+sfx hit
+1: @boom l4 c
+end

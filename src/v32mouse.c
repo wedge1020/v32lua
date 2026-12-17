@@ -193,6 +193,7 @@ void v32io_emit_frame_end_hooks (void)
 {
     v32kbd_emit_frame_end_hook ();
     v32mouse_emit_frame_end_hook ();
+    synth_emit_frame_hook ();          // V32SYNTH voices (--#tone)
 }
 
 void v32io_emit_frame_start_hooks (void)

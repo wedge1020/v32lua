@@ -541,6 +541,7 @@ Supported hints:
 | `--#mouse 0`–`3` | Gamepad port of a v32mouse mouse (v32io adapter or the modified emulator required, see [Keyboard and mouse](#keyboard-and-mouse-v32io)), for `mouse()`/`mouse.*` and PICO-8's `stat(32..34)` (default 3; see [doc/API.md](doc/API.md#mouse-mouse--mouse)). |
 | `--#texture NAME "path/image.png"` | Registers a texture resource and binds it to a compile-time constant `NAME`. The XML names the `.vtex` file (`image.vtex`) that `png2vircon` makes from the PNG (see [The cartridge XML](#the-cartridge-xml)). |
 | `--#sound NAME "path/sound.wav"` | Registers a sound resource and binds it to a compile-time constant `NAME`. The XML names the `.vsnd` file that `wav2vircon` makes. |
+| `--#tone NAME "path/song.tone"` | V32SYNTH: music and sound effects written as notes (instruments + MML) in a `.tone` file, played by a small player on SPU channels 4–15 (`synth.play(NAME.song)`, `synth.sfx`, `synth.note`). About 550 cycles a frame for a 7-voice song; a 15 s song costs ~26 KB of cart instead of ~2.6 MB as a VSND. `bin/v32tone` previews a `.tone` file as WAV, bakes a song to VSND and imports MIDI. See [doc/V32SYNTH.md](doc/V32SYNTH.md). |
 | `--#tilemap NAME "path/map.csv"` | Registers a tilemap from a CSV file, embedded directly into the ROM image (see [doc/API.md](doc/API.md#tilemap-tilemap)). |
 | `--#include "file.lua"` | Textually splices another Lua file in at this point, before parsing begins (see below). |
 

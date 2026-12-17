@@ -91,6 +91,7 @@ reads as cartridge settings. Put them at the top of the file.
 | `--#version "1.2"` | Cartridge version. |
 | `--#texture NAME "path/image.png"` | Adds a texture. `NAME` becomes a global holding its texture number (0, 1, 2, … in order). |
 | `--#sound NAME "path/sound.wav"` | Adds a sound. `NAME` holds its sound number (0, 1, 2, …). |
+| `--#tone NAME "path/song.tone"` | Music and sound effects as notes (V32SYNTH): `synth.play(NAME.song)`. See [V32SYNTH.md](V32SYNTH.md). The compiler writes one small `.vsnd` per waveform next to the assembly and adds it to the XML. |
 | `--#tilemap NAME "path/map.csv"` | Embeds a tile map in the program (see [API.md](API.md#tilemap-tilemap)). The path is relative to the folder of the source file you compile, like the texture and sound paths (not to the current directory). |
 | `--#include "file.lua"` | Inserts another source file here. |
 | `--#api "pico8"` / `"tic80"` / `"vircon32"` | Chooses the API, with the same values as `--api` (`native` and `v32` also mean `vircon32`). |

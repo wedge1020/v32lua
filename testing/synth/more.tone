@@ -1,0 +1,5 @@
+# a second bank: its cues and instruments number on from tests.tone's
+instrument buzz wave=saw adsr=0,0,1,4
+sfx zap
+1: @buzz o6 l32 c > c
+end

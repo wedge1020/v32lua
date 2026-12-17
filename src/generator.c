@@ -793,6 +793,9 @@ void generate_global_setup (ASTNode *node)
     // v32mouse: pointer and counter baseline (v32mouse.c)
     v32mouse_emit_setup ();
 
+    // V32SYNTH: wave loops on, voices silent (--#tone, synth.c)
+    synth_emit_setup ();
+
     // NEW: Explicitly nil-initialize every plain (non-function) global.
     // Previously a global's value before its first assignment was
     // whatever raw bits already happened to be sitting in that RAM
@@ -1328,6 +1331,7 @@ void generate_program (ASTNode *head)
         {
             v32io_emit_frame_start_hooks ();
             emit_asm ("CALL __function_game_loop ; Execute game loop tick\n");
+            synth_emit_frame_hook ();      // V32SYNTH voices (--#tone)
         }
         gc_emit_safepoint ();              // end of a TIC()/game_loop() frame
         emit_asm ("WAIT\n");

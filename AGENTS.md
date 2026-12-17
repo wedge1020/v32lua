@@ -125,6 +125,17 @@ Both layers' known gaps are listed in the README roadmap and `doc/PICO8.md`,
   (`pico8`, `tic80`, `vircon32`, `native`, `v32`). `compiler_warning` restores
   the lexer's read position of `yyin` (a warning raised while parsing used to
   re-read lines).
+- **V32SYNTH (`--#tone NAME "f.tone"`)**: `doc/V32SYNTH.md` is the spec.
+  `src/v32synth.c` (`inc/v32synth.h`) is the tool-neutral part (the `.tone`
+  parser, MML, waves, the C model of the player, ROM tables, MIDI import) and
+  must stay free of v32lua globals: `bin/v32tone` links it alone. `src/synth.c`
+  is the v32lua glue (hint, `NAME.member` constants, `synth.*` intrinsics,
+  wave sounds, defines); `src/runtime/synth.s` is the player, emitted only
+  with the hint (non-synth output stays byte-identical). The runtime and
+  `v32s_render()` must change together: `v32tone render` is compared with a
+  cart's `v32sim --spu-trace` output. Voices use SPU channels 4..15; with the
+  hint `sfx.play()` round robin is 1..3 (`;#if SYNTH` in `vircon32.s`).
+  Tests: `testing/synth/`; demo: `demos/synth/`.
 - **`--#tilemap` paths are relative to the source file** (`path_beside` in
   `pathutil.c`, like the texture/sound paths), not to the current directory.
 - **`-o` creates its folders** (`path_make_parent_dirs`, `ensure_output_dir` in

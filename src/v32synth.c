@@ -1,0 +1,1088 @@
+// ============================================================================
+//  v32synth.c -- V32SYNTH core: .tone files, MIDI import, wavetables, offline
+//  renderer, ROM tables (see v32synth.h and doc/V32SYNTH.md)
+//
+//  Tool-neutral on purpose: C99 + the standard library only, no compiler
+//  headers, no exit(). Front ends copy v32synth.h / v32synth.c as they are.
+// ============================================================================
+#include "v32synth.h"
+
+#include <ctype.h>
+#include <math.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+// ---------------------------------------------------------------------------
+// Wavetables
+// ---------------------------------------------------------------------------
+static const char *const k_wave_names[V32S_WAVES] = {
+    "sine", "triangle", "nestri", "saw", "square", "pulse25", "pulse12", "noise", "pnoise"
+};
+
+const char *v32s_wave_name (int w) { return (w >= 0 && w < V32S_WAVES) ? k_wave_names[w] : "?"; }
+
+// Samples stored per wave: one period plus a copy of the first sample, because
+// the SPU's loop period is LoopEnd - LoopStart (LoopEnd = the last sample).
+int v32s_wave_length (int w) { return v32s_wave_period (w) + 1; }
+
+int v32s_wave_period (int w)
+{
+    if (w == V32S_NOISE)  return 4096;
+    if (w == V32S_PNOISE) return 93;
+    return 256;
+}
+
+// Samples per pitch period: what a note's frequency is measured against. For
+// noise it sets the LFSR clock instead: A4 (440 Hz) steps it 7,040 times a second.
+int v32s_wave_pitch_period (int w)
+{
+    if (w == V32S_NOISE) return 16;
+    return v32s_wave_period (w);
+}
+
+// One wavetable as values in -1..1.
+static void wave_fill (int w, float *t)
+{
+    int n = v32s_wave_period (w);
+    if (w == V32S_NOISE || w == V32S_PNOISE) {
+        // The NES noise LFSR: 15 bits, feedback bit 0 ^ bit 1 (long) or bit 0 ^ bit 6 (93 steps)
+        uint32_t r = 1;
+        int tap = (w == V32S_NOISE) ? 1 : 6;
+        for (int i = 0; i < n; i++) {
+            uint32_t fb = (r ^ (r >> tap)) & 1;
+            r = (r >> 1) | (fb << 14);
+            t[i] = (r & 1) ? -1.0f : 1.0f;
+        }
+        return;
+    }
+    for (int i = 0; i < n; i++) {
+        double p = (double) i / n;                  // phase 0..1
+        double v = 0;
+        switch (w) {
+            case V32S_SINE:     v = sin (2 * M_PI * p); break;
+            case V32S_TRIANGLE: v = (p < 0.25) ? 4 * p : (p < 0.75) ? 2 - 4 * p : 4 * p - 4; break;
+            case V32S_NESTRI: {                     // 32 steps of 16 levels, as the 2A03
+                int step = (int) (p * 32);
+                int lvl  = (step < 16) ? 15 - step : step - 16;
+                v = (lvl - 7.5) / 7.5;
+                break;
+            }
+            case V32S_SAW:      v = 2 * p - 1; break;
+            case V32S_SQUARE:   v = (p < 0.5)   ? 1 : -1; break;
+            case V32S_PULSE25:  v = (p < 0.25)  ? 1 : -1; break;
+            case V32S_PULSE12:  v = (p < 0.125) ? 1 : -1; break;
+        }
+        t[i] = (float) v;
+    }
+}
+
+// The whole stored wave: a period and the loop sample.
+static void wave_fill_stored (int w, float *t)
+{
+    int n = v32s_wave_period (w);
+    wave_fill (w, t);
+    t[n] = t[0];
+}
+
+static bool write_vsnd_samples (const char *path, const int16_t *l, const int16_t *r, long n)
+{
+    FILE *f = fopen (path, "wb");
+    if (f == NULL) return false;
+    uint32_t cnt = (uint32_t) (n > 0 ? n : 1);
+    fwrite ("V32-VSND", 1, 8, f);
+    unsigned char b[4] = { cnt & 255, (cnt >> 8) & 255, (cnt >> 16) & 255, (cnt >> 24) & 255 };
+    fwrite (b, 1, 4, f);
+    for (long i = 0; i < (long) cnt; i++) {
+        int16_t a = (i < n) ? l[i] : 0, c = (i < n) ? r[i] : 0;
+        unsigned char s[4] = { (unsigned char) (a & 255), (unsigned char) ((a >> 8) & 255),
+                               (unsigned char) (c & 255), (unsigned char) ((c >> 8) & 255) };
+        fwrite (s, 1, 4, f);
+    }
+    return fclose (f) == 0;
+}
+
+bool v32s_write_wave_vsnd (int w, const char *path)
+{
+    int n = v32s_wave_length (w);
+    float   *t = malloc (sizeof (float) * n);
+    int16_t *s = malloc (sizeof (int16_t) * n);
+    if (t == NULL || s == NULL) { free (t); free (s); return false; }
+    wave_fill_stored (w, t);
+    for (int i = 0; i < n; i++) s[i] = (int16_t) lrintf (t[i] * V32S_PEAK);
+    bool ok = write_vsnd_samples (path, s, s, n);
+    free (t); free (s);
+    return ok;
+}
+
+// ---------------------------------------------------------------------------
+// Errors
+// ---------------------------------------------------------------------------
+typedef struct {
+    char       *err;
+    size_t      errsz;
+    const char *path;
+    int         line;
+    bool        failed;
+} Ctx;
+
+static void fail (Ctx *c, const char *fmt, ...)
+{
+    if (c->failed) return;
+    c->failed = true;
+    char msg[400];
+    va_list ap;
+    va_start (ap, fmt);
+    vsnprintf (msg, sizeof msg, fmt, ap);
+    va_end (ap);
+    if (c->err) snprintf (c->err, c->errsz, "%s:%d: %s", c->path ? c->path : "<tone>", c->line, msg);
+}
+
+// ---------------------------------------------------------------------------
+// Instruments
+// ---------------------------------------------------------------------------
+static int parse_note_name (const char *s)    // "c4", "f#3", "b-2", or a number
+{
+    if (isdigit ((unsigned char) s[0])) return atoi (s);
+    static const int base[7] = { 9, 11, 0, 2, 4, 5, 7 };   // a b c d e f g
+    int c = tolower ((unsigned char) s[0]);
+    if (c < 'a' || c > 'g') return -1;
+    int n = base[c - 'a'];
+    s++;
+    if (*s == '#' || *s == '+') { n++; s++; }
+    else if (*s == '-' && isdigit ((unsigned char) s[1]) && s[2] != '\0') { n--; s++; }
+    if (!isdigit ((unsigned char) *s) && *s != '-') return -1;
+    int oct = atoi (s);
+    n = (oct + 1) * 12 + n;
+    return (n >= 1 && n <= 127) ? n : -1;
+}
+
+static int floats (const char *v, float *out, int max)   // "1,2.5,3" -> count
+{
+    int n = 0;
+    while (*v && n < max) {
+        char *end;
+        double x = strtod (v, &end);
+        if (end == v) return -1;
+        out[n++] = (float) x;
+        v = end;
+        if (*v == ',') v++;
+        else if (*v) return -1;
+    }
+    return n;
+}
+
+static void inst_defaults (V32SInst *in)
+{
+    memset (in, 0, sizeof *in);
+    in->wave = V32S_SQUARE;
+    in->vol = 0.5f;
+    in->a = 0; in->d = 0; in->s = 1.0f; in->r = 4;
+    in->fixed_note = -1;
+    in->arp_speed = 2;
+}
+
+static void parse_instrument (Ctx *c, V32SDoc *doc, char *rest)
+{
+    char *name = strtok (rest, " \t");
+    if (name == NULL) { fail (c, "instrument needs a name"); return; }
+    if (v32s_find_inst (doc, name) >= 0) { fail (c, "instrument '%s' is defined twice", name); return; }
+    if (doc->ninst >= V32S_MAX_INST) { fail (c, "too many instruments (at most %d)", V32S_MAX_INST); return; }
+    V32SInst *in = &doc->inst[doc->ninst];
+    inst_defaults (in);
+    snprintf (in->name, sizeof in->name, "%s", name);
+    in->line = c->line;
+    for (char *kv = strtok (NULL, " \t"); kv != NULL; kv = strtok (NULL, " \t")) {
+        char *eq = strchr (kv, '=');
+        if (eq == NULL) { fail (c, "instrument '%s': '%s' is not key=value", name, kv); return; }
+        *eq = '\0';
+        const char *k = kv, *v = eq + 1;
+        float f[8];
+        int n;
+        if (strcmp (k, "wave") == 0) {
+            int w = -1;
+            for (int i = 0; i < V32S_WAVES; i++) if (strcmp (v, k_wave_names[i]) == 0) w = i;
+            if (strcmp (v, "pulse75") == 0) w = V32S_PULSE25;    // sounds the same
+            if (strcmp (v, "pulse50") == 0) w = V32S_SQUARE;
+            if (w < 0) { fail (c, "unknown wave '%s' (sine triangle nestri saw square pulse25 pulse12 noise pnoise)", v); return; }
+            in->wave = w;
+        } else if (strcmp (k, "vol") == 0) {
+            if (floats (v, f, 1) != 1 || f[0] < 0 || f[0] > 1) { fail (c, "vol= takes 0..1"); return; }
+            in->vol = f[0];
+        } else if (strcmp (k, "adsr") == 0 || strcmp (k, "env") == 0) {
+            if (floats (v, f, 4) != 4 || f[0] < 0 || f[1] < 0 || f[2] < 0 || f[2] > 1 || f[3] < 0) {
+                fail (c, "adsr= takes attack,decay,sustain,release (frames, frames, 0..1, frames)"); return;
+            }
+            in->a = (int) f[0]; in->d = (int) f[1]; in->s = f[2]; in->r = (int) f[3];
+        } else if (strcmp (k, "vibrato") == 0 || strcmp (k, "vib") == 0) {
+            n = floats (v, f, 3);
+            if (n < 2) { fail (c, "vibrato= takes depth,rate[,delay] (semitones, Hz, frames)"); return; }
+            in->vib_depth = f[0]; in->vib_rate = f[1]; in->vib_delay = (n > 2) ? (int) f[2] : 0;
+        } else if (strcmp (k, "slide") == 0) {
+            if (floats (v, f, 1) != 1) { fail (c, "slide= takes semitones per frame"); return; }
+            in->slide = f[0];
+        } else if (strcmp (k, "detune") == 0) {
+            if (floats (v, f, 1) != 1) { fail (c, "detune= takes semitones"); return; }
+            in->detune = f[0];
+        } else if (strcmp (k, "pitch") == 0) {
+            int nn = parse_note_name (v);
+            if (nn < 1 || nn > 127) { fail (c, "pitch= takes a note (c4, f#5) or a MIDI number 1..127"); return; }
+            in->fixed_note = nn;
+        } else if (strcmp (k, "arp") == 0) {
+            n = floats (v, f, 4);
+            if (n < 1) { fail (c, "arp= takes 1 to 4 semitone offsets"); return; }
+            in->arp_n = n;
+            for (int i = 0; i < n; i++) in->arp[i] = (int) f[i];
+        } else if (strcmp (k, "arpspeed") == 0) {
+            if (floats (v, f, 1) != 1 || f[0] < 1) { fail (c, "arpspeed= takes frames per step (1 or more)"); return; }
+            in->arp_speed = (int) f[0];
+        } else {
+            fail (c, "instrument '%s': unknown setting '%s'", name, k); return;
+        }
+    }
+    doc->ninst++;
+}
+
+int v32s_find_inst (const V32SDoc *doc, const char *name)
+{
+    for (int i = 0; i < doc->ninst; i++) if (strcmp (doc->inst[i].name, name) == 0) return i;
+    return -1;
+}
+
+int v32s_find_song (const V32SDoc *doc, const char *name)
+{
+    for (int i = 0; i < doc->nsongs; i++) if (strcmp (doc->songs[i].name, name) == 0) return i;
+    return -1;
+}
+
+// ---------------------------------------------------------------------------
+// MML
+// ---------------------------------------------------------------------------
+typedef struct { char *s; size_t n, cap; } Buf;
+
+static void buf_add (Buf *b, const char *s, size_t n)
+{
+    if (b->n + n + 1 > b->cap) {
+        b->cap = (b->n + n + 1) * 2;
+        b->s = realloc (b->s, b->cap);
+    }
+    memcpy (b->s + b->n, s, n);
+    b->n += n;
+    b->s[b->n] = '\0';
+}
+
+// Expands [ ... ]N repeats (nested) into plain text.
+static bool expand_repeats (Ctx *c, const char *s, size_t len, Buf *out, int depth)
+{
+    if (depth > 16) { fail (c, "repeats nested too deep"); return false; }
+    size_t i = 0;
+    while (i < len) {
+        if (s[i] == '[') {
+            int lvl = 1;
+            size_t j = i + 1;
+            while (j < len && lvl > 0) { if (s[j] == '[') lvl++; else if (s[j] == ']') lvl--; j++; }
+            if (lvl != 0) { fail (c, "'[' without its ']'"); return false; }
+            size_t inner0 = i + 1, inner1 = j - 1;
+            int times = 2;
+            if (j < len && isdigit ((unsigned char) s[j])) {
+                times = 0;
+                while (j < len && isdigit ((unsigned char) s[j])) times = times * 10 + (s[j++] - '0');
+            }
+            if (times < 1 || times > 256) { fail (c, "repeat count must be 1..256"); return false; }
+            for (int t = 0; t < times; t++)
+                if (!expand_repeats (c, s + inner0, inner1 - inner0, out, depth + 1)) return false;
+            i = j;
+        } else if (s[i] == ']') {
+            fail (c, "']' without its '['"); return false;
+        } else {
+            buf_add (out, s + i, 1);
+            i++;
+        }
+    }
+    return true;
+}
+
+static void ch_add (V32SChannel *ch, V32SEvent e)
+{
+    if (ch->n == ch->cap) {
+        ch->cap = ch->cap ? ch->cap * 2 : 64;
+        ch->ev = realloc (ch->ev, sizeof (V32SEvent) * ch->cap);
+    }
+    ch->ev[ch->n++] = e;
+}
+
+static int read_int (const char **p, int dflt)
+{
+    if (!isdigit ((unsigned char) **p)) return dflt;
+    int v = 0;
+    while (isdigit ((unsigned char) **p)) v = v * 10 + (*(*p)++ - '0');
+    return v;
+}
+
+// Length in whole notes: digits (1, 2, 4, 8, 16, 32, 64, or any) and dots.
+static double read_len (const char **p, double dflt_whole, bool *given)
+{
+    double w = dflt_whole;
+    *given = false;
+    if (isdigit ((unsigned char) **p)) {
+        int n = read_int (p, 4);
+        if (n < 1) n = 1;
+        w = 1.0 / n;
+        *given = true;
+    }
+    double add = w;
+    while (**p == '.') { add /= 2; w += add; (*p)++; }
+    return w;
+}
+
+typedef struct {
+    int    oct, vol, q, inst, tempo, transpose;
+    double len;        // default length, in whole notes
+    double t;          // time so far, in frames (exact)
+} MMLState;
+
+// Appends a note (or a rest, note 0) of `whole` whole notes.
+static void mml_emit (V32SChannel *ch, MMLState *st, int note, double whole, bool tie_prev)
+{
+    double frames = whole * 4.0 * 3600.0 / st->tempo;      // a quarter = 3600/BPM frames
+    long t0 = lround (st->t), t1 = lround (st->t + frames);
+    st->t += frames;
+    int dur = (int) (t1 - t0);
+    if (dur < 1) return;                                    // shorter than a frame: dropped
+    if (tie_prev && ch->n > 0 && ch->ev[ch->n - 1].note == note) {
+        V32SEvent *e = &ch->ev[ch->n - 1];
+        bool held = e->gate == e->dur;
+        e->dur += dur;
+        e->gate = held || st->q >= 8 ? e->dur : (int) lround (e->dur * st->q / 8.0);
+        if (e->gate < 1) e->gate = 1;
+        return;
+    }
+    V32SEvent e = { note, st->inst, st->vol, dur, dur };
+    if (note != 0 && st->q < 8) {
+        e.gate = (int) lround (dur * st->q / 8.0);
+        if (e.gate < 1) e.gate = 1;
+    }
+    if (note == 0) e.gate = 0;
+    // a rest after a rest: one longer rest
+    if (note == 0 && ch->n > 0 && ch->ev[ch->n - 1].note == 0 && !tie_prev) { ch->ev[ch->n - 1].dur += dur; return; }
+    ch_add (ch, e);
+}
+
+static bool parse_mml (Ctx *c, V32SDoc *doc, V32SChannel *ch, const char *text, MMLState *st)
+{
+    Buf b = { 0 };
+    buf_add (&b, "", 0);
+    if (!expand_repeats (c, text, strlen (text), &b, 0)) { free (b.s); return false; }
+    const char *p = b.s;
+    static const int semis[7] = { 9, 11, 0, 2, 4, 5, 7 };   // a..g
+    bool tie = false;
+    while (*p && !c->failed) {
+        int ch0 = tolower ((unsigned char) *p);
+        if (isspace ((unsigned char) *p) || *p == '|') { p++; continue; }
+        p++;
+        if (ch0 >= 'a' && ch0 <= 'g') {
+            int n = (st->oct + 1) * 12 + semis[ch0 - 'a'];
+            while (*p == '+' || *p == '#' || *p == '-') { n += (*p == '-') ? -1 : 1; p++; }
+            bool given;
+            double w = read_len (&p, st->len, &given);
+            n += st->transpose;
+            if (n < 1 || n > 127) { fail (c, "note out of range (MIDI 1..127)"); break; }
+            mml_emit (ch, st, n, w, tie);
+            tie = false;
+        } else if (ch0 == 'r' || ch0 == 'p') {
+            bool given;
+            double w = read_len (&p, st->len, &given);
+            mml_emit (ch, st, 0, w, false);
+            tie = false;
+        } else if (ch0 == 'n') {                    // n<MIDI note>[,length]
+            int n = read_int (&p, -1);
+            double w = st->len;
+            if (*p == ',') { p++; bool g; w = read_len (&p, st->len, &g); }
+            if (n < 0 || n > 127) { fail (c, "n takes a MIDI note 0..127"); break; }
+            mml_emit (ch, st, n, w, tie);       // n0 is a rest, as in QBasic
+            tie = false;
+        } else if (ch0 == '&' || ch0 == '^') {
+            tie = true;
+            if (ch0 == '^') {                       // ^8: extend the previous note by an eighth
+                bool g;
+                double w = read_len (&p, st->len, &g);
+                if (ch->n > 0) mml_emit (ch, st, ch->ev[ch->n - 1].note, w, true);
+                tie = false;
+            }
+        } else if (ch0 == 'o') {
+            st->oct = read_int (&p, 4);
+            if (st->oct > 9) { fail (c, "octave must be 0..9"); break; }
+        } else if (ch0 == '>') {
+            st->oct++;
+        } else if (ch0 == '<') {
+            st->oct--;
+        } else if (ch0 == 'l') {
+            bool g;
+            st->len = read_len (&p, st->len, &g);
+        } else if (ch0 == 'v') {
+            st->vol = read_int (&p, 15);
+            if (st->vol > 15) { fail (c, "v takes 0..15"); break; }
+        } else if (ch0 == 'q') {
+            st->q = read_int (&p, 8);
+            if (st->q < 1 || st->q > 8) { fail (c, "q takes 1..8 (eighths of each note that sound)"); break; }
+        } else if (ch0 == 't') {
+            st->tempo = read_int (&p, 120);
+            if (st->tempo < 1 || st->tempo > 999) { fail (c, "t takes 1..999 BPM"); break; }
+        } else if (ch0 == 'k') {                    // k<n> / k-<n>: transpose in semitones
+            int neg = 0;
+            if (*p == '-') { neg = 1; p++; }
+            st->transpose = read_int (&p, 0) * (neg ? -1 : 1);
+        } else if (ch0 == 'm') {                    // QBasic MN / ML / MS (MF / MB ignored)
+            int m = tolower ((unsigned char) *p);
+            if (m == 'n') st->q = 7; else if (m == 'l') st->q = 8; else if (m == 's') st->q = 6;
+            else if (m != 'f' && m != 'b') { fail (c, "unknown 'm%c' (MN, ML, MS)", *p); break; }
+            p++;
+        } else if (ch0 == '@') {
+            char name[V32S_NAME];
+            int k = 0;
+            while ((isalnum ((unsigned char) *p) || *p == '_') && k < V32S_NAME - 1) name[k++] = *p++;
+            name[k] = '\0';
+            int i = v32s_find_inst (doc, name);
+            if (i < 0 && k > 0 && isdigit ((unsigned char) name[0])) {
+                int num = atoi (name);
+                i = (num >= 0 && num < doc->ninst) ? num : -1;
+            }
+            if (i < 0) { fail (c, "unknown instrument '@%s'", name); break; }
+            st->inst = i;
+        } else if (ch0 == '$') {
+            ch->loop_ev = ch->n;                    // $: the loop point of a looping song
+        } else {
+            fail (c, "unexpected '%c' in MML", *(p - 1));
+            break;
+        }
+    }
+    free (b.s);
+    return !c->failed;
+}
+
+// ---------------------------------------------------------------------------
+// Files
+// ---------------------------------------------------------------------------
+static char *trim (char *s)
+{
+    while (isspace ((unsigned char) *s)) s++;
+    char *e = s + strlen (s);
+    while (e > s && isspace ((unsigned char) e[-1])) *--e = '\0';
+    return s;
+}
+
+static void strip_comment (char *s)          // ';' or '//' to the end of the line
+{
+    for (char *p = s; *p; p++)
+        if (*p == ';' || (p[0] == '/' && p[1] == '/')) { *p = '\0'; return; }
+}
+
+void v32s_free (V32SDoc *doc)
+{
+    if (doc == NULL) return;
+    for (int i = 0; i < doc->nsongs; i++)
+        for (int k = 0; k < V32S_MAX_CH; k++) free (doc->songs[i].ch[k].ev);
+    free (doc->songs);
+    free (doc);
+}
+
+typedef struct { Buf text[V32S_MAX_CH]; bool used[V32S_MAX_CH]; } Block;
+
+static bool finish_block (Ctx *c, V32SDoc *doc, V32SSong *sg, Block *bl, int tempo)
+{
+    int last = -1;
+    for (int k = 0; k < V32S_MAX_CH; k++) if (bl->used[k]) last = k;
+    if (last < 0) { fail (c, "'%s' has no channel lines (1: ... to %d: ...)", sg->name, V32S_MAX_CH); return false; }
+    sg->nch = last + 1;
+    for (int k = 0; k < sg->nch; k++) {
+        V32SChannel *ch = &sg->ch[k];
+        ch->loop_ev = -1;
+        MMLState st = { 4, 15, 8, 0, tempo, 0, 0.25, 0.0 };
+        if (doc->ninst == 0) { fail (c, "define an instrument before '%s'", sg->name); return false; }
+        if (bl->used[k] && !parse_mml (c, doc, ch, bl->text[k].s, &st)) return false;
+        ch->frames = lround (st.t);
+    }
+    long longest = 0;
+    for (int k = 0; k < sg->nch; k++) if (sg->ch[k].frames > longest) longest = sg->ch[k].frames;
+    if (longest == 0) { fail (c, "'%s' plays nothing", sg->name); return false; }
+    return true;
+}
+
+V32SDoc *v32s_parse_text (const char *text, const char *path, char *err, size_t errsz)
+{
+    Ctx c = { err, errsz, path, 0, false };
+    V32SDoc *doc = calloc (1, sizeof *doc);
+    if (doc == NULL) return NULL;
+    snprintf (doc->path, sizeof doc->path, "%s", path ? path : "");
+    doc->tempo = 120;
+    V32SSong *cur = NULL;
+    int cur_tempo = 120;
+    Block bl;
+    memset (&bl, 0, sizeof bl);
+    const char *p = text;
+    while (*p && !c.failed) {
+        const char *e = strchr (p, '\n');
+        size_t n = e ? (size_t) (e - p) : strlen (p);
+        char *line = malloc (n + 1);
+        memcpy (line, p, n);
+        line[n] = '\0';
+        p += n + (e ? 1 : 0);
+        c.line++;
+        char *s = line;
+        if (trim (s)[0] == '#') { free (line); continue; }  // a comment line
+        strip_comment (s);
+        s = trim (s);
+        if (*s == '\0') { free (line); continue; }
+        char word[32] = { 0 };
+        sscanf (s, "%31s", word);
+        char *rest = trim (s + strlen (word));
+        if (cur == NULL) {
+            if (strcmp (word, "tempo") == 0) {
+                doc->tempo = atoi (rest);
+                if (doc->tempo < 1 || doc->tempo > 999) fail (&c, "tempo takes 1..999 BPM");
+            } else if (strcmp (word, "instrument") == 0 || strcmp (word, "inst") == 0) {
+                parse_instrument (&c, doc, rest);
+            } else if (strcmp (word, "song") == 0 || strcmp (word, "sfx") == 0) {
+                char *name = strtok (rest, " \t");
+                if (name == NULL) { fail (&c, "%s needs a name", word); free (line); break; }
+                if (v32s_find_song (doc, name) >= 0 || v32s_find_inst (doc, name) >= 0) {
+                    fail (&c, "the name '%s' is used twice in this file", name); free (line); break;
+                }
+                doc->songs = realloc (doc->songs, sizeof (V32SSong) * (doc->nsongs + 1));
+                cur = &doc->songs[doc->nsongs++];
+                memset (cur, 0, sizeof *cur);
+                snprintf (cur->name, sizeof cur->name, "%s", name);
+                cur->is_sfx = (word[0] == 's' && word[1] == 'f');
+                cur->line = c.line;
+                cur_tempo = doc->tempo;
+                for (char *o = strtok (NULL, " \t"); o != NULL; o = strtok (NULL, " \t")) {
+                    if (strcmp (o, "loop") == 0) cur->loop = true;
+                    else if (strcmp (o, "bake") == 0)
+                        fail (&c, "'bake' is not a song option: bake a song with `v32tone bake` and add the VSND with --#sound");
+                    else if (strncmp (o, "tempo=", 6) == 0) {
+                        cur_tempo = atoi (o + 6);
+                        if (cur_tempo < 1 || cur_tempo > 999) fail (&c, "tempo= takes 1..999 BPM");
+                    } else fail (&c, "unknown option '%s' (loop, tempo=N)", o);
+                }
+                memset (&bl, 0, sizeof bl);
+            } else {
+                fail (&c, "expected tempo, instrument, song or sfx, not '%s'", word);
+            }
+        } else if (strcmp (word, "end") == 0) {
+            finish_block (&c, doc, cur, &bl, cur_tempo);
+            for (int k = 0; k < V32S_MAX_CH; k++) free (bl.text[k].s);
+            memset (&bl, 0, sizeof bl);
+            cur = NULL;
+        } else {
+            // channel line: "1: mml" (1..8) or "A: mml" (A..H)
+            char *colon = strchr (s, ':');
+            int k = -1;
+            if (colon != NULL && colon - s <= 2) {
+                if (isdigit ((unsigned char) s[0])) k = atoi (s) - 1;
+                else if (isalpha ((unsigned char) s[0]) && colon == s + 1) k = toupper ((unsigned char) s[0]) - 'A';
+            }
+            if (k < 0 || k >= V32S_MAX_CH) { fail (&c, "expected a channel line ('1: ...' to '%d: ...') or 'end'", V32S_MAX_CH); free (line); break; }
+            bl.used[k] = true;
+            buf_add (&bl.text[k], " ", 1);
+            buf_add (&bl.text[k], colon + 1, strlen (colon + 1));
+        }
+        free (line);
+    }
+    for (int k = 0; k < V32S_MAX_CH; k++) free (bl.text[k].s);
+    if (!c.failed && cur != NULL) { c.line++; fail (&c, "'%s' has no 'end'", cur->name); }
+    if (!c.failed && doc->nsongs == 0 && doc->ninst == 0) fail (&c, "no instruments, songs or sfx in the file");
+    if (c.failed) { v32s_free (doc); return NULL; }
+    return doc;
+}
+
+V32SDoc *v32s_load (const char *path, char *err, size_t errsz)
+{
+    FILE *f = fopen (path, "rb");
+    if (f == NULL) { snprintf (err, errsz, "%s: cannot open the tone file", path); return NULL; }
+    Buf b = { 0 };
+    char tmp[4096];
+    size_t n;
+    buf_add (&b, "", 0);
+    while ((n = fread (tmp, 1, sizeof tmp, f)) > 0) buf_add (&b, tmp, n);
+    fclose (f);
+    V32SDoc *d = v32s_parse_text (b.s, path, err, errsz);
+    free (b.s);
+    return d;
+}
+
+unsigned v32s_waves_used (const V32SDoc *doc)
+{
+    unsigned m = 0;
+    for (int i = 0; i < doc->ninst; i++) m |= 1u << doc->inst[i].wave;
+    return m;
+}
+
+// ---------------------------------------------------------------------------
+// Player model (the run-time player does exactly this, per frame)
+// ---------------------------------------------------------------------------
+typedef struct {
+    const V32SChannel *ch;
+    int   pos, timer, gate;       // track
+    const V32SInst *in;           // voice
+    int   note, stage, t, age;
+    float vol, level, rel, slide;
+    float speed, amp;             // what the player writes to the SPU this frame
+    double position;              // SPU channel
+    bool  playing;
+} PVoice;
+
+static void pv_note_on (PVoice *v, const V32SInst *in, int note, int vol)
+{
+    v->in = in; v->note = note; v->vol = vol / 15.0f;
+    v->stage = 1; v->t = 0; v->age = 0; v->slide = 0; v->level = 0;
+    v->playing = true; v->position = 0;
+}
+
+static void pv_release (PVoice *v)
+{
+    if (v->stage >= 1 && v->stage <= 3) { v->rel = v->level; v->stage = 4; v->t = 0; }
+}
+
+// One frame of one voice: envelope, pitch; sets speed and amp.
+static void pv_frame (PVoice *v, float master)
+{
+    const V32SInst *in = v->in;
+    if (v->stage == 0 || in == NULL) { v->amp = 0; return; }
+    switch (v->stage) {
+        case 1:
+            if (v->t >= in->a) { v->stage = 2; v->t = 0; goto decay; }
+            v->level = (float) v->t / in->a;
+            break;
+        case 2:
+        decay:
+            if (v->t >= in->d) {
+                v->level = in->s;
+                if (in->s <= 0) { v->stage = 0; v->playing = false; v->amp = 0; return; }
+                v->stage = 3;
+                break;
+            }
+            v->level = 1.0f - (1.0f - in->s) * v->t / in->d;
+            break;
+        case 3:
+            v->level = in->s;
+            break;
+        case 4:
+            if (v->t >= in->r) { v->stage = 0; v->playing = false; v->amp = 0; return; }
+            v->level = v->rel * (1.0f - (float) v->t / in->r);
+            break;
+    }
+    v->t++;
+    float semi = (float) ((in->fixed_note >= 0) ? in->fixed_note : v->note) + in->detune + v->slide;
+    if (in->arp_n > 0) semi += in->arp[(v->age / in->arp_speed) % in->arp_n];
+    if (in->vib_depth != 0 && v->age >= in->vib_delay)
+        semi += in->vib_depth * sinf ((float) (2 * M_PI * in->vib_rate / V32S_FPS) * (v->age - in->vib_delay));
+    v->slide += in->slide;
+    v->age++;
+    float a4 = 440.0f * v32s_wave_pitch_period (in->wave) / V32S_RATE;
+    v->speed = powf (2.0f, (semi - 69.0f) * 0.083333336f) * a4;   // as the runtime: FMUL by 1/12, then POW
+    if (v->speed > 128.0f) v->speed = 128.0f;
+    v->amp = v->level * in->vol * v->vol * master;
+}
+
+// Advances a track by one frame (before the voice's frame).
+static void pv_track (PVoice *v, const V32SDoc *doc, bool loop)
+{
+    if (v->ch == NULL) return;
+    if (v->gate > 0 && --v->gate == 0) pv_release (v);
+    while (v->ch != NULL && v->timer == 0) {
+        if (v->pos >= v->ch->n) {
+            if (loop) v->pos = v->ch->loop_ev >= 0 ? v->ch->loop_ev : 0;
+            else { v->ch = NULL; pv_release (v); break; }      // the track ends: so does its note
+            if (v->pos >= v->ch->n) { v->ch = NULL; pv_release (v); break; }
+        }
+        const V32SEvent *e = &v->ch->ev[v->pos++];
+        if (e->note == 0) pv_release (v);
+        else { pv_note_on (v, &doc->inst[e->inst], e->note, e->vol); v->gate = e->gate < e->dur ? e->gate : 0; }
+        v->timer = e->dur;
+    }
+    if (v->timer > 0) v->timer--;
+}
+
+// The mix is the DesktopEmulator's (V32SPU.cpp, also modelled in SYStoV32's
+// v32spu_model.c): each output sample starts at 0 and adds, channel by channel,
+// volume x sample into an int16 that wraps; Position += Speed (a double); a
+// looping sound wraps once Position passes LoopEnd.
+long v32s_render_wraps;    // samples of the last render where the mix left int16 (a click)
+
+long v32s_render (const V32SDoc *doc, int song, int loops, float **out, long *loop_start)
+{
+    v32s_render_wraps = 0;
+    const V32SSong *sg = &doc->songs[song];
+    PVoice v[V32S_MAX_CH];
+    memset (v, 0, sizeof v);
+    long longest = 0;
+    for (int k = 0; k < sg->nch; k++) {
+        v[k].ch = sg->ch[k].n > 0 ? &sg->ch[k] : NULL;
+        if (sg->ch[k].frames > longest) longest = sg->ch[k].frames;
+    }
+    if (loops < 1) loops = 1;
+    long frames = sg->loop ? longest * loops : longest + 240;      // a one-shot gets 4 s of tail
+    int  spf = V32S_RATE / V32S_FPS;
+    float *buf = calloc ((size_t) frames * spf * 2 + 2, sizeof (float));
+    int16_t *wt[V32S_WAVES] = { 0 };
+    float tmp[8200];
+    for (int w = 0; w < V32S_WAVES; w++) {
+        int n = v32s_wave_length (w);
+        wt[w] = malloc (sizeof (int16_t) * n);
+        wave_fill_stored (w, tmp);
+        for (int i = 0; i < n; i++) wt[w][i] = (int16_t) lrintf (tmp[i] * V32S_PEAK);
+    }
+    long last_sound = 0;
+    for (long f = 0; f < frames; f++) {
+        bool any = false, tracks = false;
+        for (int k = 0; k < sg->nch; k++) {
+            pv_track (&v[k], doc, sg->loop);
+            pv_frame (&v[k], 1.0f);
+            if (v[k].stage != 0) any = true;
+            if (v[k].ch) tracks = true;
+        }
+        for (int i = 0; i < spf; i++) {
+            int16_t acc = 0;
+            for (int k = 0; k < sg->nch; k++) {
+                if (v[k].stage == 0) continue;
+                int w = v[k].in->wave, per = v32s_wave_period (w);
+                float t = (float) acc + v[k].amp * (float) wt[w][(int) v[k].position];
+                if (t > 32767.0f || t < -32768.0f) v32s_render_wraps++;
+                acc = (int16_t) (int32_t) t;
+                double prev = v[k].position;
+                v[k].position += v[k].speed;
+                if (prev <= per && v[k].position > per) v[k].position = fmod (v[k].position, (double) per);
+            }
+            buf[(f * spf + i) * 2] = buf[(f * spf + i) * 2 + 1] = acc / 32768.0f;
+        }
+        if (any) last_sound = f + 1;
+        if (!sg->loop && !tracks && !any) break;
+    }
+    if (!sg->loop) frames = last_sound;
+    for (int w = 0; w < V32S_WAVES; w++) free (wt[w]);
+    *out = buf;
+    if (loop_start) *loop_start = sg->loop ? 0 : -1;
+    return frames * spf;
+}
+
+static int16_t clip16 (float x)
+{
+    float v = x * 32768.0f;
+    if (v > 32767) v = 32767;
+    if (v < -32768) v = -32768;
+    return (int16_t) lrintf (v);
+}
+
+bool v32s_write_wav (const char *path, const float *st, long n)
+{
+    FILE *f = fopen (path, "wb");
+    if (f == NULL) return false;
+    uint32_t data = (uint32_t) n * 4;
+    unsigned char h[44];
+    memcpy (h, "RIFF", 4);
+    uint32_t v = 36 + data;           memcpy (h + 4, &v, 4);
+    memcpy (h + 8, "WAVEfmt ", 8);
+    v = 16;                           memcpy (h + 16, &v, 4);
+    uint16_t s = 1;                   memcpy (h + 20, &s, 2);
+    s = 2;                            memcpy (h + 22, &s, 2);
+    v = V32S_RATE;                    memcpy (h + 24, &v, 4);
+    v = V32S_RATE * 4;                memcpy (h + 28, &v, 4);
+    s = 4;                            memcpy (h + 32, &s, 2);
+    s = 16;                           memcpy (h + 34, &s, 2);
+    memcpy (h + 36, "data", 4);
+    memcpy (h + 40, &data, 4);
+    fwrite (h, 1, 44, f);
+    for (long i = 0; i < n * 2; i++) { int16_t x = clip16 (st[i]); fwrite (&x, 2, 1, f); }
+    return fclose (f) == 0;
+}
+
+bool v32s_write_vsnd (const char *path, const float *st, long n)
+{
+    int16_t *l = malloc (sizeof (int16_t) * (n + 1)), *r = malloc (sizeof (int16_t) * (n + 1));
+    if (l == NULL || r == NULL) { free (l); free (r); return false; }
+    for (long i = 0; i < n; i++) { l[i] = clip16 (st[i * 2]); r[i] = clip16 (st[i * 2 + 1]); }
+    bool ok = write_vsnd_samples (path, l, r, n);
+    free (l); free (r);
+    return ok;
+}
+
+// ---------------------------------------------------------------------------
+// ROM tables
+// ---------------------------------------------------------------------------
+void v32s_emit_instruments (FILE *f, const V32SDoc *doc, const int wave_sound[V32S_WAVES])
+{
+    for (int i = 0; i < doc->ninst; i++) {
+        const V32SInst *in = &doc->inst[i];
+        fprintf (f, "    ;; instrument %s (%s, line %d)\n", in->name, v32s_wave_name (in->wave), in->line);
+        fprintf (f, "    integer %d\n", wave_sound[in->wave]);
+        fprintf (f, "    float %.7f\n", in->vol);
+        fprintf (f, "    integer %d, %d\n", in->a, in->d);
+        fprintf (f, "    float %.7f\n", in->s);
+        fprintf (f, "    integer %d\n", in->r);
+        fprintf (f, "    float %.7f, %.7f\n", in->vib_depth, (float) (2 * M_PI * in->vib_rate / V32S_FPS));
+        fprintf (f, "    integer %d\n", in->vib_delay);
+        fprintf (f, "    float %.7f\n", in->slide);
+        fprintf (f, "    integer %d, %d, %d, %d, %d, %d, %d\n", in->fixed_note, in->arp_n,
+                 in->arp_speed < 1 ? 1 : in->arp_speed, in->arp[0], in->arp[1], in->arp[2], in->arp[3]);
+        fprintf (f, "    float %.7f, %.7f\n", in->detune, 440.0f * v32s_wave_pitch_period (in->wave) / V32S_RATE);
+        fprintf (f, "    integer 0\n");
+    }
+}
+
+// song record: nch, loop, then (start, end, loop) per channel (0: no track);
+// then the events of each channel. Addresses use `pointer`, the rest `integer`.
+void v32s_emit_song (FILE *f, const V32SDoc *doc, int s, int inst_base, const char *label)
+{
+    const V32SSong *sg = &doc->songs[s];
+    fprintf (f, "%s: ;; %s %s (%s line %d)\n", label, sg->is_sfx ? "sfx" : "song", sg->name, doc->path, sg->line);
+    fprintf (f, "    integer %d, %d\n", sg->nch, sg->loop ? 1 : 0);
+    for (int k = 0; k < sg->nch; k++) {
+        const V32SChannel *ch = &sg->ch[k];
+        if (ch->n == 0) { fprintf (f, "    integer 0, 0, 0\n"); continue; }
+        fprintf (f, "    pointer %s_c%d\n    pointer %s_c%d_end\n", label, k, label, k);
+        if (sg->loop) fprintf (f, "    pointer %s_c%d_loop\n", label, k);
+        else          fprintf (f, "    integer 0\n");
+    }
+    for (int k = 0; k < sg->nch; k++) {
+        const V32SChannel *ch = &sg->ch[k];
+        if (ch->n == 0) continue;
+        int lp = ch->loop_ev >= 0 ? ch->loop_ev : 0;
+        fprintf (f, "%s_c%d:\n", label, k);
+        for (int i = 0; i < ch->n; i++) {
+            const V32SEvent *e = &ch->ev[i];
+            if (i == lp && sg->loop) fprintf (f, "%s_c%d_loop:\n", label, k);
+            unsigned w0 = (unsigned) e->note | ((unsigned) (e->inst + inst_base) << 8) | ((unsigned) e->vol << 16);
+            int gate = e->note == 0 ? 0 : (e->gate >= e->dur ? 0 : e->gate);
+            unsigned w1 = (unsigned) (e->dur > 65535 ? 65535 : e->dur) | ((unsigned) gate << 16);
+            fprintf (f, "    integer 0x%.8X, 0x%.8X\n", w0, w1);
+        }
+        if (lp >= ch->n && sg->loop) fprintf (f, "%s_c%d_loop:\n", label, k);
+        fprintf (f, "%s_c%d_end:\n", label, k);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// MIDI import
+// ---------------------------------------------------------------------------
+typedef struct { long t0, t1; int note, vel, chan, prog; } MNote;
+typedef struct { long tick; double us_per_q; } MTempo;
+
+static uint32_t be32 (const unsigned char *p) { return (uint32_t) p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
+
+static uint32_t varlen (const unsigned char **p, const unsigned char *end)
+{
+    uint32_t v = 0;
+    while (*p < end) { unsigned char b = *(*p)++; v = (v << 7) | (b & 0x7F); if (!(b & 0x80)) break; }
+    return v;
+}
+
+static int cmp_note (const void *a, const void *b)
+{
+    const MNote *x = a, *y = b;
+    if (x->t0 != y->t0) return x->t0 < y->t0 ? -1 : 1;
+    return y->note - x->note;               // higher first: the melody gets the first line
+}
+
+// GM program -> a starting instrument (the user edits the .tone afterwards)
+static const char *gm_family (int prog, int chan)
+{
+    if (chan == 9) return NULL;
+    if (prog >= 32 && prog < 40) return "bass";
+    if (prog >= 40 && prog < 56) return "strings";
+    if (prog >= 56 && prog < 80) return "lead";
+    if (prog >= 80 && prog < 88) return "lead";
+    if (prog >= 88 && prog < 96) return "pad";
+    if (prog < 8)                return "keys";
+    return "lead";
+}
+
+static const char *gm_drum (int note)
+{
+    if (note == 35 || note == 36) return "kick";
+    if (note == 38 || note == 40 || note == 37 || note == 39) return "snare";
+    if (note == 42 || note == 44 || note == 46 || note == 49 || note == 51 || note == 57) return "hat";
+    return "tom";
+}
+
+// Writes `units` (of 1/grid whole notes) as MML lengths: "c4&c16" or "r4 r16".
+static int emit_len (FILE *out, int units, int grid, const char *tok, const char *join)
+{
+    static const int lens[] = { 1, 2, 4, 8, 16, 32, 64 };
+    int col = 0;
+    bool first = true;
+    while (units > 0) {
+        int best = 0, bestlen = 0, dotted = 0;
+        for (int q = 0; q < 7; q++) {
+            if (grid % lens[q] != 0) continue;
+            int u = grid / lens[q];
+            if (u <= units && u > best) { best = u; bestlen = lens[q]; dotted = 0; }
+            if (u % 2 == 0 && u + u / 2 <= units && u + u / 2 > best) { best = u + u / 2; bestlen = lens[q]; dotted = 1; }
+        }
+        if (best == 0) break;
+        col += fprintf (out, "%s%s%d%s", first ? "" : join, tok, bestlen, dotted ? "." : "");
+        first = false;
+        units -= best;
+    }
+    return col;
+}
+
+bool v32s_midi_to_tone (const char *path, FILE *out, int grid, int maxch, char *err, size_t errsz)
+{
+    FILE *f = fopen (path, "rb");
+    if (f == NULL) { snprintf (err, errsz, "%s: cannot open", path); return false; }
+    fseek (f, 0, SEEK_END);
+    long sz = ftell (f);
+    fseek (f, 0, SEEK_SET);
+    unsigned char *d = malloc (sz > 0 ? sz : 1);
+    if (fread (d, 1, sz, f) != (size_t) sz) { fclose (f); free (d); snprintf (err, errsz, "%s: read error", path); return false; }
+    fclose (f);
+    if (sz < 14 || memcmp (d, "MThd", 4) != 0) { free (d); snprintf (err, errsz, "%s: not a Standard MIDI File", path); return false; }
+    int ntrk = d[10] << 8 | d[11], div = d[12] << 8 | d[13];
+    if (div & 0x8000) { free (d); snprintf (err, errsz, "%s: SMPTE time division is not supported", path); return false; }
+    MNote *notes = NULL; int nn = 0, cn = 0;
+    MTempo tempos[256]; int nt = 0;
+    long pos = 8 + be32 (d + 4);
+    for (int t = 0; t < ntrk && pos + 8 <= sz; t++) {
+        if (memcmp (d + pos, "MTrk", 4) != 0) break;
+        long len = be32 (d + pos + 4);
+        const unsigned char *p = d + pos + 8, *end = p + len;
+        if (end > d + sz) end = d + sz;
+        long tick = 0;
+        int run = 0, prog[16] = { 0 };
+        long on_t[16][128]; int on_v[16][128];
+        for (int a = 0; a < 16; a++) for (int b = 0; b < 128; b++) on_t[a][b] = -1;
+        while (p < end) {
+            tick += varlen (&p, end);
+            if (p >= end) break;
+            int st = *p;
+            if (st & 0x80) p++; else st = run;
+            if (st == 0xFF) {
+                if (p >= end) break;
+                int type = *p++;
+                uint32_t l = varlen (&p, end);
+                if (type == 0x51 && l == 3 && nt < 256) { tempos[nt].tick = tick; tempos[nt].us_per_q = p[0] << 16 | p[1] << 8 | p[2]; nt++; }
+                p += l;
+                continue;
+            }
+            if (st == 0xF0 || st == 0xF7) { uint32_t l = varlen (&p, end); p += l; continue; }
+            run = st;
+            int ty = st & 0xF0, chn = st & 0x0F;
+            int a = (p < end) ? *p++ : 0, b = 0;
+            if (ty != 0xC0 && ty != 0xD0) b = (p < end) ? *p++ : 0;
+            if (ty == 0xC0) prog[chn] = a;
+            if (ty == 0x90 && b > 0) {
+                if (on_t[chn][a] >= 0) goto off;
+                on_t[chn][a] = tick; on_v[chn][a] = b;
+            } else if (ty == 0x80 || (ty == 0x90 && b == 0)) {
+            off:
+                if (on_t[chn][a] >= 0) {
+                    if (nn == cn) { cn = cn ? cn * 2 : 256; notes = realloc (notes, sizeof (MNote) * cn); }
+                    notes[nn++] = (MNote) { on_t[chn][a], tick, a, on_v[chn][a], chn, prog[chn] };
+                    on_t[chn][a] = -1;
+                    if (ty == 0x90 && b > 0) { on_t[chn][a] = tick; on_v[chn][a] = b; }
+                }
+            }
+        }
+        pos += 8 + len;
+    }
+    free (d);
+    if (nn == 0) { free (notes); snprintf (err, errsz, "%s: no notes", path); return false; }
+    double bpm = (nt > 0) ? 60000000.0 / tempos[0].us_per_q : 120.0;
+    int tempo = (int) lround (bpm);
+    if (nt > 1) fprintf (out, "# note: the file changes tempo %d times; this uses the first, %d BPM\n", nt - 1, tempo);
+    // quantize to the grid: ticks per grid unit = div * 4 / grid
+    double tpu = div * 4.0 / grid;
+    for (int i = 0; i < nn; i++) {
+        notes[i].t0 = lround (notes[i].t0 / tpu);
+        notes[i].t1 = lround (notes[i].t1 / tpu);
+        if (notes[i].t1 <= notes[i].t0) notes[i].t1 = notes[i].t0 + 1;
+    }
+    qsort (notes, nn, sizeof (MNote), cmp_note);
+    // lines: greedy, each a monophonic voice; drums on their own lines
+    long line_end[V32S_MAX_CH]; int line_chan[V32S_MAX_CH];
+    int  nlines = 0, dropped = 0;
+    int *line_of = malloc (sizeof (int) * nn);
+    for (int i = 0; i < nn; i++) {
+        int best = -1;
+        for (int k = 0; k < nlines; k++)
+            if (line_end[k] <= notes[i].t0 && line_chan[k] == notes[i].chan) { best = k; break; }
+        if (best < 0 && nlines < maxch) { best = nlines++; line_chan[best] = notes[i].chan; }
+        if (best < 0) {
+            for (int k = 0; k < nlines; k++) if (line_end[k] <= notes[i].t0) { best = k; line_chan[k] = notes[i].chan; break; }
+        }
+        line_of[i] = best;
+        if (best < 0) { dropped++; continue; }
+        line_end[best] = notes[i].t1;
+    }
+    fprintf (out, "# imported from %s: %d notes, %d lines%s; quantized to 1/%d notes\n", path, nn - dropped, nlines,
+             dropped ? " (overlapping notes beyond the lines were dropped)" : "", grid);
+    if (dropped) fprintf (out, "# %d notes dropped (more than %d at once)\n", dropped, maxch);
+    fprintf (out, "tempo %d\n\n", tempo);
+    fprintf (out, "instrument lead    wave=pulse25  vol=0.35 adsr=1,8,0.6,8 vibrato=0.12,5.5,18\n");
+    fprintf (out, "instrument keys    wave=square   vol=0.30 adsr=0,12,0.4,8\n");
+    fprintf (out, "instrument strings wave=saw      vol=0.25 adsr=6,0,1,12 vibrato=0.08,5,20\n");
+    fprintf (out, "instrument pad     wave=triangle vol=0.35 adsr=10,0,1,20\n");
+    fprintf (out, "instrument bass    wave=nestri   vol=0.55 adsr=0,0,1,3\n");
+    fprintf (out, "instrument kick    wave=sine     vol=0.70 adsr=0,10,0,0 slide=-1.6 pitch=c3\n");
+    fprintf (out, "instrument snare   wave=noise    vol=0.40 adsr=0,9,0,0 pitch=c6\n");
+    fprintf (out, "instrument hat     wave=noise    vol=0.18 adsr=0,3,0,0 pitch=c8\n");
+    fprintf (out, "instrument tom     wave=triangle vol=0.50 adsr=0,10,0,0 slide=-0.6 pitch=g3\n\n");
+    // Every line runs to the same end (whole bars), or the lines would drift
+    // apart each time the song loops.
+    long song_end = 0;
+    for (int i = 0; i < nn; i++) if (line_of[i] >= 0 && notes[i].t1 > song_end) song_end = notes[i].t1;
+    song_end = (song_end + grid - 1) / grid * grid;
+    // A line still on the default (piano) sound gets a guess from its range:
+    // low lines are bass, the highest line is the lead.
+    const char *line_inst[V32S_MAX_CH] = { 0 };
+    {
+        double avg[V32S_MAX_CH] = { 0 }; int cnt[V32S_MAX_CH] = { 0 }, top = -1;
+        for (int i = 0; i < nn; i++) {
+            int k = line_of[i];
+            if (k < 0 || notes[i].chan == 9) continue;
+            avg[k] += notes[i].note; cnt[k]++;
+        }
+        for (int k = 0; k < nlines; k++) {
+            if (cnt[k] == 0) continue;
+            avg[k] /= cnt[k];
+            if (avg[k] < 48.0) line_inst[k] = "bass";
+            else if (top < 0 || avg[k] > avg[top]) top = k;
+        }
+        if (top >= 0) line_inst[top] = "lead";
+    }
+    fprintf (out, "song main loop\n");
+    for (int k = 0; k < nlines; k++) {
+        long t = 0;
+        int col = fprintf (out, "  %d: ", k + 1);
+        const char *cur_inst = "";
+        int cur_oct = -100, cur_vol = -1;
+        for (int i = 0; i < nn; i++) {
+            if (line_of[i] != k) continue;
+            MNote *m = &notes[i];
+            if (m->t0 > t) { col += emit_len (out, (int) (m->t0 - t), grid, "r", " "); col += fprintf (out, " "); }
+            const char *in = (m->chan == 9) ? gm_drum (m->note) : gm_family (m->prog, m->chan);
+            if (m->chan != 9 && strcmp (in, "keys") == 0 && line_inst[k] != NULL) in = line_inst[k];
+            if (strcmp (in, cur_inst) != 0) { col += fprintf (out, "@%s ", in); cur_inst = in; }
+            int vol = (m->vel * 15 + 63) / 127;
+            if (vol != cur_vol) { col += fprintf (out, "v%d ", vol); cur_vol = vol; }
+            static const char *nm[12] = { "c", "c+", "d", "d+", "e", "f", "f+", "g", "g+", "a", "a+", "b" };
+            int oct = m->note / 12 - 1;
+            if (oct != cur_oct) { col += fprintf (out, "o%d ", oct < 0 ? 0 : oct); cur_oct = oct; }
+            col += emit_len (out, (int) (m->t1 - m->t0), grid, nm[m->note % 12], "&");
+            col += fprintf (out, " ");
+            t = m->t1;
+            if (col > 100) { fprintf (out, "\n  %d: ", k + 1); col = 5; }
+        }
+        if (song_end > t) emit_len (out, (int) (song_end - t), grid, "r", " ");
+        fprintf (out, "\n");
+    }
+    fprintf (out, "end\n");
+    free (line_of);
+    free (notes);
+    return true;
+}

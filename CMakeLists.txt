@@ -334,6 +334,8 @@ set(V32LUA_CORE_SRC
     src/shapes.c
     src/v32kbd.c
     src/v32mouse.c
+    src/synth.c
+    src/v32synth.c
     src/gc.c
     src/intmode.c
     src/rtrim.c)
@@ -401,6 +403,22 @@ if(MINGW AND V32LUA_STATIC_MINGW)
     target_link_options(v32lua PRIVATE -static)
 endif()
 
+# v32tone: the V32SYNTH tool (check, render, bake, MIDI import). It links the
+# tool-neutral synth core only (doc/V32SYNTH.md).
+#
+add_executable(v32tone src/v32tone.c src/v32synth.c)
+set_target_properties(v32tone PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS ON)
+target_include_directories(v32tone PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/inc")
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(v32tone PRIVATE -Wall -Wextra)
+endif()
+if(UNIX)
+    target_link_libraries(v32tone PRIVATE m)
+endif()
+if(MINGW AND V32LUA_STATIC_MINGW)
+    target_link_options(v32tone PRIVATE -static)
+endif()
+
 # ----------------------------------------------------------------------------
 #   SHOW BUILD INFORMATION IN PRETTY FORMAT
 # ----------------------------------------------------------------------------
@@ -435,7 +453,7 @@ endif()
 #   DEFINE THE INSTALL PROCESS
 # ----------------------------------------------------------------------------
 
-install(TARGETS v32lua
+install(TARGETS v32lua v32tone
         RUNTIME DESTINATION "${V32LUA_INSTALL_BINDIR}"
         COMPONENT binaries)
 

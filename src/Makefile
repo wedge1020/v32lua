@@ -21,11 +21,13 @@ ifeq ($(OS),Windows_NT)
 EXE = .exe
 endif
 TARGET = ../bin/v32lua$(EXE)
+# v32tone: check, preview (WAV), bake (VSND) and import (MIDI) .tone files
+TONE   = ../bin/v32tone$(EXE)
 
 # --- Object Files ---
 
 # Core sources
-CORE_SRCS = parser.o lexer.o main.o context.o ffi.o closures.o generator.o ast.o emit.o internals.o register.o table.o tilemap.o pico8_assets.o pico8_shorthand.o pico8_audio.o pico8_prelude.o pico8_bezel.o png.o tic80_assets.o tic80_cart.o tic80_audio.o tic80_commit.o vtex_generator.o pathutil.o buildscript.o shapes.o v32kbd.o v32mouse.o gc.o intmode.o rtrim.o runtime_embed.o
+CORE_SRCS = parser.o lexer.o main.o context.o ffi.o closures.o generator.o ast.o emit.o internals.o register.o table.o tilemap.o pico8_assets.o pico8_shorthand.o pico8_audio.o pico8_prelude.o pico8_bezel.o png.o tic80_assets.o tic80_cart.o tic80_audio.o tic80_commit.o vtex_generator.o pathutil.o buildscript.o shapes.o v32kbd.o v32mouse.o synth.o v32synth.o gc.o intmode.o rtrim.o runtime_embed.o
 
 # generate cases - automatically include all .c files in generate/
 NODE_DIR = node
@@ -42,7 +44,11 @@ SRCS = $(CORE_SRCS) $(NODE_SRCS) $(INTRINSICS_SRCS)
 OBJS = $(SRCS:.c=.o)
 
 # --- Build Rules ---
-all: $(TARGET)
+all: $(TARGET) $(TONE)
+
+$(TONE): v32tone.o v32synth.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -o $@ $^ $(CLIBS)
 
 $(TARGET): $(OBJS)
 	@mkdir -p $(dir $@)
@@ -83,6 +89,7 @@ context:
 	@cp -v runtime/v32kbd.s   runtime/v32kbd.s.txt
 	@cp -v runtime/v32mouse.s runtime/v32mouse.s.txt
 	@cp -v runtime/arena.s    runtime/arena.s.txt
+	@cp -v runtime/synth.s    runtime/synth.s.txt
 	@cp -v runtime/constant.s runtime/constant.s.txt
 	@cp -v Makefile           Makefile.txt
 	@cp -v lexer.l            lexer.l.txt
@@ -90,7 +97,7 @@ context:
 	@cp -v runtime_embed.S    runtime_embed.S.txt
 
 clean:
-	rm -f $(TARGET) $(OBJS) $(OBJS:.o=.d) ../monolithic_source.c *.txt runtime/*.txt intrinsics/*.txt node/*.txt *.output
+	rm -f $(TARGET) $(TONE) v32tone.o v32tone.d $(OBJS) $(OBJS:.o=.d) ../monolithic_source.c *.txt runtime/*.txt intrinsics/*.txt node/*.txt *.output
 
 .PHONY: all clean monorule
 

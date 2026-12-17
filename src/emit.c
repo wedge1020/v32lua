@@ -1204,6 +1204,7 @@ int   emit_variable_map (void)
     // uses the keyboard
     lines_printed += v32kbd_emit_defines (out());
     lines_printed += v32mouse_emit_defines (out());
+    lines_printed += synth_emit_defines (out());     // V32SYNTH (--#tone)
 
     // Unconditional -- see the allocation comment in main.c.
     {
@@ -1585,6 +1586,12 @@ void  emit_runtime_library (void)
     if (v32mouse_wanted)
     {
         emit_embedded_asm (runtime_v32mouse_start);
+    }
+
+    if (synth_wanted ())
+    {
+        emit_embedded_asm (runtime_synth_start);   // V32SYNTH player (--#tone)
+        synth_emit_rom (out());
     }
 
     emit_tilemap_rom_data (out());

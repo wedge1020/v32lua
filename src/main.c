@@ -864,6 +864,10 @@ int  main (int  argc, char** argv)
     v32kbd_prescan (program_text);
     v32mouse_prescan (program_text);
 
+    // V32SYNTH (--#tone, synth.c): one looped sound per waveform the banks
+    // use, written beside the output and added to the cartridge
+    synth_register_sounds ();
+
     // --- Stage 4: Semantic Analyzer ---
     log_stage(4, "analyzer", verbose);
     init_global_scope();
