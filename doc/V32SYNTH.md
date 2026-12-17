@@ -11,15 +11,19 @@ volume (envelope) once a frame.
 It is a layer on top of the native SPU, not a replacement: `--#sound`,
 `music.*` and `sfx.*` work as before and next to it.
 
-Status: **format 1, pilot in v32lua 20261217-dev.** The other v32 tools are
-not changed yet. This document is both the spec they would implement and the
-v32lua reference.
+Status: **format 1, 20261217-dev, in every v32 language tool**: v32lua
+(the pilot), v32cc, v32c++, V32BASIC and v32as, with MEDIAtoVIRCON for MIDI
+import and for recording a `.tone` to WAV or VSND. This document is the spec
+they implement and the v32lua reference; each other tool has its own page
+(`docs/SYNTH.md` in v32cc, v32c++ and v32as, "Music: V32SYNTH" in V32BASIC's
+`docs/USAGE.md`). The same `.tone` file gives the same audio, sample for
+sample, from every tool.
 
 | | |
 |---|---|
 | Hint | `--#tone NAME "file.tone"` (v32lua) |
 | Lua API | `synth.play`, `synth.sfx`, `synth.stop`, `synth.note`, `synth.volume`, `synth.playing`; `NAME.song` names |
-| Tool | `v32tone` (check, render to WAV, bake to VSND, MIDI to `.tone`) |
+| Tools | `v32tone` (check, render to WAV, bake to VSND, MIDI to `.tone`); MEDIAtoVIRCON (MIDI to `.tone`, `.tone` to WAV or VSND) |
 | Cost | about 550 CPU cycles a frame for a 7-voice song (0.2% of a frame); a 15 s song is about 26 KB of cartridge instead of 2.7 MB recorded |
 | Channels | SPU channels 4..15 (8 music voices, 4 effect voices); 0..3 stay with `music.*` / `sfx.*` |
 
@@ -34,13 +38,14 @@ bank's name in the program, so a program can use more than one bank.
 
 | Tool | Hint | Notes |
 |---|---|---|
-| v32lua | `--#tone NAME "file.tone"` | done (this pilot) |
-| v32cc / v32c++ | `#tone NAME "file.tone"` | same shape as their `#sound`/`#texture` lines |
-| v32basic | `'$TONE NAME "file.tone"` | V32BASIC's hints are `'$WORD`, not `%` |
-| v32as | `%tone NAME "file.tone"` | the assembler gets the same tables and the player source |
+| v32lua | `--#tone NAME "file.tone"` | names `NAME.song`; the runtime advances the player at each frame wait |
+| v32cc / v32c++ | `#tone NAME "file.tone"` | `<v32synth.h>` / `v32/synth.hpp`; names `NAME_song`; `synth_update()` once a frame |
+| V32BASIC | `'$TONE: 'file.tone'` | `TONE("name")`, `SYNTHPLAY`, `SYNTHSFX`...; advances at `VSYNC` (the player is v32cc's) |
+| v32as | `%tone NAME "file.tone"` | `lib/v32synth.inc`; labels `_NAME_song`; `call _synth_update` once a frame |
 
-The `%tone` idea fits v32as only; BASIC already uses `'$`, so `%tone` there
-would be a new kind of line for one hint.
+The `%tone` spelling fits v32as only; BASIC already uses `'$`, and its
+metacommands take a quoted file, so it is `'$TONE: 'file.tone'` there, with
+names looked up by `TONE("name")`.
 
 ### A `.tone` file: yes
 
@@ -57,7 +62,7 @@ parse. A grid can come later as an editor that writes MML.
 
 ### MIDI: as an import tool, not in the cartridge
 
-`v32tone midi song.mid -o song.tone` turns a Standard MIDI File into a
+`MEDIAtoVIRCON song.mid` (or `v32tone midi song.mid -o song.tone`) turns a Standard MIDI File into a
 `.tone` file: each track becomes one or more channel lines (chords are split
 into voices), note times are snapped to a grid, and General MIDI drums become
 noise instruments. You then edit the result like any `.tone` file.
@@ -139,8 +144,10 @@ practical way in, and `v32tone midi` takes it.
 ```
 
 The model and the parser are in `src/v32synth.c` (`inc/v32synth.h`). It has
-no v32lua dependency: v32tone, and later v32cc, v32basic and v32as, can
-compile the same file. `src/synth.c` is the v32lua glue (hint, names,
+no v32lua dependency: v32tone, v32cc, v32c++, V32BASIC (through v32cc), v32as
+and MEDIAtoVIRCON each carry an identical copy and compile the same file.
+`v32s_midi_data_to_tone` imports a MIDI file already in memory (MEDIAtoVIRCON
+uses it); `v32s_midi_to_tone` reads the file and calls it. `src/synth.c` is the v32lua glue (hint, names,
 intrinsics, sounds), and `src/runtime/synth.s` is the player. The player's
 core (`__v32synth_frame` and everything it calls) is plain Vircon32 assembly
 with no Lua in it; only the entry points (`__v32synth_play` and the others)
@@ -393,8 +400,11 @@ the player; the song itself is 2 words a note.
 - The player and the format are per frame (60 Hz): very short notes (`l64`
   at fast tempos) round to whole frames.
 - MIDI import does not read pitch bends, controllers or more than one tempo.
-- Not yet in v32cc, v32c++, v32basic or v32as, and not yet in the v32ref
-  tutorials.
+- Each tool carries its own copy of `v32synth.c`: a change to the format or
+  the model has to be copied to all six (v32lua, v32cc, v32c++, V32BASIC,
+  v32as, MEDIAtoVIRCON) to keep their audio identical.
+- The v32ref tutorials compare V32SYNTH with a recorded track in each
+  language's sound chapter (a `synth/` example with the same `tune.tone`).
 
 ---
 

@@ -207,7 +207,7 @@ __v32synth_note_on:
     SHL   R8, -16
     AND   R8, 255
     CIF   R8
-    FMUL  R8, 0.06666667                ; volume / 15
+    FDIV  R8, 15.0                      ; volume / 15 (a division: every player and v32tone get the same float)
     MOV   [R1+7], R8
     MOV   R8, 1
     MOV   [R1+8], R8                    ; attack
@@ -323,16 +323,16 @@ __v32synth_voice_decay:
     MOV   [R1+8], R3
     JMP   __v32synth_voice_level
 __v32synth_voice_fall:
-    ;; level = 1 - (1 - S) * t / D
-    MOV   R7, R5
-    CIF   R7
+    ;; level = 1 - ((1 - S) * t) / D, in that order (as in C and v32tone render)
+    MOV   R7, 1.0
+    MOV   R9, [R4+4]
+    FSUB  R7, R9
+    MOV   R8, R5
+    CIF   R8
+    FMUL  R7, R8
     MOV   R8, R6
     CIF   R8
     FDIV  R7, R8
-    MOV   R8, 1.0
-    MOV   R9, [R4+4]
-    FSUB  R8, R9
-    FMUL  R7, R8
     MOV   R8, 1.0
     FSUB  R8, R7
     MOV   [R1+10], R8
@@ -754,7 +754,7 @@ __v32synth_volume_high:
     MOV   R1, 15
 __v32synth_volume_set:
     CIF   R1
-    FMUL  R1, 0.06666667
+    FDIV  R1, 15.0
     MOV   [V32SYNTH_MASTER], R1
 __v32synth_volume_done:
     MOV   R0, BOXED_NIL

@@ -96,12 +96,16 @@ bool  v32s_write_wave_vsnd (int wave, const char *path);
 V32SDoc *v32s_load        (const char *path, char *err, size_t errsz);
 V32SDoc *v32s_parse_text  (const char *text, const char *path, char *err, size_t errsz);
 void     v32s_free        (V32SDoc *doc);
+bool     v32s_valid_name  (const char *name);       // letters, digits and _, not a digit first
 int      v32s_find_inst   (const V32SDoc *doc, const char *name);
 int      v32s_find_song   (const V32SDoc *doc, const char *name);
 unsigned v32s_waves_used  (const V32SDoc *doc);   // bit mask of V32SWave
 
 // MIDI import: a Standard MIDI File as .tone text (grid: 16 = sixteenth notes).
 bool  v32s_midi_to_tone (const char *midipath, FILE *out, int grid, int maxch, char *err, size_t errsz);
+// The same for a file already in memory; name is only used in messages.
+bool  v32s_midi_data_to_tone (const unsigned char *data, long size, const char *name, FILE *out,
+                              int grid, int maxch, char *err, size_t errsz);
 
 // Offline rendering, the same voice model as the run-time player
 // (doc/V32SYNTH.md, "Player model"). Stereo float samples, interleaved.
@@ -119,5 +123,22 @@ bool  v32s_write_vsnd (const char *path, const float *st, long n);
 // program-wide instrument table; prefix names this document's labels.
 void  v32s_emit_instruments (FILE *f, const V32SDoc *doc, const int wave_sound[V32S_WAVES]);
 void  v32s_emit_song        (FILE *f, const V32SDoc *doc, int song, int inst_base, const char *label);
+
+
+// The same data as C (v32cc, v32c++, V32BASIC): `const int v32synth_bank_NAME[]`
+// (array_attr after the declarator, e.g. "__attribute__((rom))") and a
+// `#define NAME_member (v32synth_bank_NAME + offset)` per instrument, song and
+// sfx. The layout is in v32synth.c; the player is v32synth.h of each tool.
+#define V32S_C_INST 20
+// Returns the text (malloc'd; NULL when out of memory).
+char *v32s_c_bank (const V32SDoc *doc, const char *name, const int wave_sound[V32S_WAVES], const char *array_attr);
+// The same bank for an assembly program (v32as %tone): `_v32synth_bank_NAME:`
+// then `integer` lines, with a label `_NAME_member:` at each instrument, song
+// and sfx. Returns the text (malloc'd; NULL when out of memory).
+char *v32s_asm_bank (const V32SDoc *doc, const char *name, const int wave_sound[V32S_WAVES]);
+
+// A wavetable as a 16-bit stereo WAV (for wav2vircon); an identical file is
+// not rewritten.
+bool  v32s_write_wave_wav (int wave, const char *path);
 
 #endif

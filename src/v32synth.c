@@ -177,6 +177,15 @@ static int floats (const char *v, float *out, int max)   // "1,2.5,3" -> count
     return n;
 }
 
+// Instrument, song and sfx names become program names (NAME.member in Lua,
+// NAME_member in C, C++ and BASIC, NAME.member in v32as): identifiers.
+bool v32s_valid_name (const char *s)
+{
+    if (s == NULL || !(isalpha ((unsigned char) s[0]) || s[0] == '_')) return false;
+    for (; *s; s++) if (!(isalnum ((unsigned char) *s) || *s == '_')) return false;
+    return true;
+}
+
 static void inst_defaults (V32SInst *in)
 {
     memset (in, 0, sizeof *in);
@@ -191,7 +200,9 @@ static void parse_instrument (Ctx *c, V32SDoc *doc, char *rest)
 {
     char *name = strtok (rest, " \t");
     if (name == NULL) { fail (c, "instrument needs a name"); return; }
+    if (!v32s_valid_name (name)) { fail (c, "'%s': a name is letters, digits and _, not starting with a digit", name); return; }
     if (v32s_find_inst (doc, name) >= 0) { fail (c, "instrument '%s' is defined twice", name); return; }
+    if (v32s_find_song (doc, name) >= 0) { fail (c, "the name '%s' is used twice in this file", name); return; }
     if (doc->ninst >= V32S_MAX_INST) { fail (c, "too many instruments (at most %d)", V32S_MAX_INST); return; }
     V32SInst *in = &doc->inst[doc->ninst];
     inst_defaults (in);
@@ -491,7 +502,7 @@ void v32s_free (V32SDoc *doc)
     free (doc);
 }
 
-typedef struct { Buf text[V32S_MAX_CH]; bool used[V32S_MAX_CH]; } Block;
+typedef struct { Buf text[V32S_MAX_CH]; bool used[V32S_MAX_CH]; int line[V32S_MAX_CH]; } Block;   // line: the channel's first line
 
 static bool finish_block (Ctx *c, V32SDoc *doc, V32SSong *sg, Block *bl, int tempo)
 {
@@ -504,7 +515,13 @@ static bool finish_block (Ctx *c, V32SDoc *doc, V32SSong *sg, Block *bl, int tem
         ch->loop_ev = -1;
         MMLState st = { 4, 15, 8, 0, tempo, 0, 0.25, 0.0 };
         if (doc->ninst == 0) { fail (c, "define an instrument before '%s'", sg->name); return false; }
-        if (bl->used[k] && !parse_mml (c, doc, ch, bl->text[k].s, &st)) return false;
+        if (bl->used[k]) {
+            int end_line = c->line;
+            c->line = bl->line[k];          // an MML error names the channel's line (its first, when it goes on over several)
+            bool ok = parse_mml (c, doc, ch, bl->text[k].s, &st);
+            c->line = end_line;
+            if (!ok) return false;
+        }
         ch->frames = lround (st.t);
     }
     long longest = 0;
@@ -550,6 +567,9 @@ V32SDoc *v32s_parse_text (const char *text, const char *path, char *err, size_t 
             } else if (strcmp (word, "song") == 0 || strcmp (word, "sfx") == 0) {
                 char *name = strtok (rest, " \t");
                 if (name == NULL) { fail (&c, "%s needs a name", word); free (line); break; }
+                if (!v32s_valid_name (name)) {
+                    fail (&c, "'%s': a name is letters, digits and _, not starting with a digit", name); free (line); break;
+                }
                 if (v32s_find_song (doc, name) >= 0 || v32s_find_inst (doc, name) >= 0) {
                     fail (&c, "the name '%s' is used twice in this file", name); free (line); break;
                 }
@@ -587,6 +607,7 @@ V32SDoc *v32s_parse_text (const char *text, const char *path, char *err, size_t 
                 else if (isalpha ((unsigned char) s[0]) && colon == s + 1) k = toupper ((unsigned char) s[0]) - 'A';
             }
             if (k < 0 || k >= V32S_MAX_CH) { fail (&c, "expected a channel line ('1: ...' to '%d: ...') or 'end'", V32S_MAX_CH); free (line); break; }
+            if (!bl.used[k]) bl.line[k] = c.line;
             bl.used[k] = true;
             buf_add (&bl.text[k], " ", 1);
             buf_add (&bl.text[k], colon + 1, strlen (colon + 1));
@@ -867,6 +888,221 @@ void v32s_emit_song (FILE *f, const V32SDoc *doc, int s, int inst_base, const ch
 }
 
 // ---------------------------------------------------------------------------
+// C bank (v32cc, v32c++, V32BASIC): one int array per .tone file
+// ---------------------------------------------------------------------------
+// Layout, in words (offsets, not addresses, so the array is plain C data):
+//   bank:   0 format (1)  1 instrument count  2 offset of instrument 0
+//   instrument (V32S_C_INST words, as the v32lua ROM record): 0 sound id
+//     1 volume f  2 attack  3 decay  4 sustain f  5 release  6 vibrato depth f
+//     7 vibrato rate f (radians/frame)  8 vibrato delay  9 slide f
+//     10 fixed note  11 arp count  12 arp frames/step  13-16 arp offsets
+//     17 detune f  18 speed of A4 f  19 loop end of the wave (samples - 1)
+//   cue (song or sfx): 0 its offset in the bank  1 channels  2 loop (0/1)
+//     then per channel: start, end, loop point (offsets from the cue; 0 0 0:
+//     no track; loop point 0: none), then the events (2 words, as v32lua's,
+//     with the instrument's index in this bank).
+// f: a float's bit pattern, as a signed decimal (C has no float in an int).
+static int f2w (float x)
+{
+    if (x == 0.0f) x = 0.0f;              // -0.0: 0
+    int32_t w;
+    memcpy (&w, &x, 4);
+    return w;
+}
+
+typedef struct { int *w; int n, cap; } WordBuf;
+
+static void wb_put (WordBuf *b, int w)
+{
+    if (b->n == b->cap) { b->cap = b->cap ? b->cap * 2 : 1024; b->w = realloc (b->w, sizeof (int) * b->cap); }
+    b->w[b->n++] = w;
+}
+
+typedef struct { char *s; size_t n, cap; } TextBuf;
+
+static void tb_printf (TextBuf *t, const char *fmt, ...)
+{
+    va_list ap;
+    va_start (ap, fmt);
+    int need = vsnprintf (NULL, 0, fmt, ap);
+    va_end (ap);
+    if (need < 0) return;
+    if (t->n + (size_t) need + 1 > t->cap) {
+        size_t cap = t->cap ? t->cap : 4096;
+        while (t->n + (size_t) need + 1 > cap) cap *= 2;
+        char *p = realloc (t->s, cap);
+        if (p == NULL) return;
+        t->s = p; t->cap = cap;
+    }
+    va_start (ap, fmt);
+    vsnprintf (t->s + t->n, t->cap - t->n, fmt, ap);
+    va_end (ap);
+    t->n += (size_t) need;
+}
+
+// The bank's words (layout above), with where each instrument and cue starts.
+static bool bank_words (const V32SDoc *doc, const int wave_sound[V32S_WAVES], WordBuf *out, int **inst_atp, int **cue_atp)
+{
+    WordBuf b = { 0 };
+    int *inst_at = calloc (doc->ninst + 1, sizeof (int));
+    int *cue_at  = calloc (doc->nsongs + 1, sizeof (int));
+    if (inst_at == NULL || cue_at == NULL) { free (inst_at); free (cue_at); return false; }
+    wb_put (&b, 1);
+    wb_put (&b, doc->ninst);
+    wb_put (&b, 3);
+    for (int i = 0; i < doc->ninst; i++) {
+        const V32SInst *in = &doc->inst[i];
+        inst_at[i] = b.n;
+        wb_put (&b, wave_sound[in->wave]);
+        wb_put (&b, f2w (in->vol));
+        wb_put (&b, in->a);
+        wb_put (&b, in->d);
+        wb_put (&b, f2w (in->s));
+        wb_put (&b, in->r);
+        wb_put (&b, f2w (in->vib_depth));
+        wb_put (&b, f2w ((float) (2 * M_PI * in->vib_rate / V32S_FPS)));
+        wb_put (&b, in->vib_delay);
+        wb_put (&b, f2w (in->slide));
+        wb_put (&b, in->fixed_note);
+        wb_put (&b, in->arp_n);
+        wb_put (&b, in->arp_speed < 1 ? 1 : in->arp_speed);
+        for (int k = 0; k < 4; k++) wb_put (&b, in->arp[k]);
+        wb_put (&b, f2w (in->detune));
+        wb_put (&b, f2w (440.0f * v32s_wave_pitch_period (in->wave) / V32S_RATE));
+        wb_put (&b, v32s_wave_length (in->wave) - 1);
+    }
+    for (int s = 0; s < doc->nsongs; s++) {
+        const V32SSong *sg = &doc->songs[s];
+        int at = cue_at[s] = b.n;
+        wb_put (&b, at);
+        wb_put (&b, sg->nch);
+        wb_put (&b, sg->loop ? 1 : 0);
+        int triples = b.n;
+        for (int k = 0; k < sg->nch * 3; k++) wb_put (&b, 0);
+        for (int k = 0; k < sg->nch; k++) {
+            const V32SChannel *ch = &sg->ch[k];
+            if (ch->n == 0) continue;
+            int lp = ch->loop_ev >= 0 ? ch->loop_ev : 0;
+            b.w[triples + k * 3] = b.n - at;
+            if (sg->loop) b.w[triples + k * 3 + 2] = b.n + lp * 2 - at;
+            for (int i = 0; i < ch->n; i++) {
+                const V32SEvent *e = &ch->ev[i];
+                int gate = e->note == 0 ? 0 : (e->gate >= e->dur ? 0 : e->gate);
+                wb_put (&b, e->note | (e->inst << 8) | (e->vol << 16));
+                wb_put (&b, (e->dur > 65535 ? 65535 : e->dur) | (gate << 16));
+            }
+            b.w[triples + k * 3 + 1] = b.n - at;
+        }
+    }
+    *out = b;
+    *inst_atp = inst_at;
+    *cue_atp = cue_at;
+    return true;
+}
+
+char *v32s_c_bank (const V32SDoc *doc, const char *name, const int wave_sound[V32S_WAVES], const char *array_attr)
+{
+    WordBuf b = { 0 };
+    TextBuf t = { 0 };
+    int *inst_at, *cue_at;
+    if (!bank_words (doc, wave_sound, &b, &inst_at, &cue_at)) return NULL;
+    tb_printf (&t, "/* V32SYNTH bank %s: %s (%d instruments, %d songs and sfx, %d words) */\n",
+             name, doc->path, doc->ninst, doc->nsongs, b.n);
+    tb_printf (&t, "const int v32synth_bank_%s[%d]%s%s = {", name, b.n, array_attr && *array_attr ? " " : "",
+             array_attr ? array_attr : "");
+    for (int i = 0; i < b.n; i++) {
+        if (i % 12 == 0) tb_printf (&t, "\n   ");
+        tb_printf (&t, " %d%s", b.w[i], i + 1 < b.n ? "," : "");
+    }
+    tb_printf (&t, "\n};\n");
+    for (int i = 0; i < doc->ninst; i++)
+        tb_printf (&t, "#define %s_%s (v32synth_bank_%s + %d)\n", name, doc->inst[i].name, name, inst_at[i]);
+    for (int s = 0; s < doc->nsongs; s++)
+        tb_printf (&t, "#define %s_%s (v32synth_bank_%s + %d)\n", name, doc->songs[s].name, name, cue_at[s]);
+    free (b.w);
+    free (inst_at);
+    free (cue_at);
+    return t.s;
+}
+
+// The bank for an assembly program (v32as %tone): the same words, labelled
+// _v32synth_bank_NAME, with a label _NAME_member where each instrument, song
+// and sfx starts (Vircon32 labels start with _), so the program can name them
+// before or after this point.
+char *v32s_asm_bank (const V32SDoc *doc, const char *name, const int wave_sound[V32S_WAVES])
+{
+    WordBuf b = { 0 };
+    TextBuf t = { 0 };
+    int *inst_at, *cue_at;
+    int col = 0;
+    if (!bank_words (doc, wave_sound, &b, &inst_at, &cue_at)) return NULL;
+    tb_printf (&t, "; V32SYNTH bank %s: %s (%d instruments, %d songs and sfx, %d words)\n",
+               name, doc->path, doc->ninst, doc->nsongs, b.n);
+    tb_printf (&t, "_v32synth_bank_%s:", name);
+    for (int i = 0; i < b.n; i++) {
+        const char *label = NULL;
+        for (int k = 0; k < doc->ninst && !label; k++) if (inst_at[k] == i) label = doc->inst[k].name;
+        for (int k = 0; k < doc->nsongs && !label; k++) if (cue_at[k] == i) label = doc->songs[k].name;
+        if (label) { tb_printf (&t, "\n_%s_%s:", name, label); col = 0; }
+        if (col % 12 == 0) tb_printf (&t, "\n    integer %d", b.w[i]);
+        else tb_printf (&t, ", %d", b.w[i]);
+        col++;
+    }
+    tb_printf (&t, "\n");
+    free (b.w);
+    free (inst_at);
+    free (cue_at);
+    return t.s;
+}
+
+// The same wave as a 16-bit stereo WAV, for tools whose cartridge sounds are
+// converted by wav2vircon (packrom gets no loop points from a WAV: the C
+// player sets them at each note-on). A file that already holds exactly these
+// bytes is left alone, so a build does not see it as changed.
+bool v32s_write_wave_wav (int w, const char *path)
+{
+    int n = v32s_wave_length (w);
+    size_t len = 44 + (size_t) n * 4;
+    unsigned char *buf = malloc (len);
+    float *t = malloc (sizeof (float) * n);
+    if (buf == NULL || t == NULL) { free (buf); free (t); return false; }
+    uint32_t data = (uint32_t) n * 4;
+#define PUT32(o, v) do { uint32_t x_ = (v); buf[o] = x_ & 255; buf[(o)+1] = (x_ >> 8) & 255; \
+                         buf[(o)+2] = (x_ >> 16) & 255; buf[(o)+3] = (x_ >> 24) & 255; } while (0)
+#define PUT16(o, v) do { unsigned x_ = (v); buf[o] = x_ & 255; buf[(o)+1] = (x_ >> 8) & 255; } while (0)
+    memcpy (buf, "RIFF", 4);  PUT32 (4, 36 + data);
+    memcpy (buf + 8, "WAVEfmt ", 8);  PUT32 (16, 16);
+    PUT16 (20, 1);  PUT16 (22, 2);  PUT32 (24, V32S_RATE);  PUT32 (28, V32S_RATE * 4);
+    PUT16 (32, 4);  PUT16 (34, 16);
+    memcpy (buf + 36, "data", 4);  PUT32 (40, data);
+    wave_fill_stored (w, t);
+    for (int i = 0; i < n; i++) {
+        int16_t v = (int16_t) lrintf (t[i] * V32S_PEAK);
+        PUT16 (44 + i * 4, (uint16_t) v);
+        PUT16 (46 + i * 4, (uint16_t) v);
+    }
+#undef PUT32
+#undef PUT16
+    free (t);
+    bool same = false;
+    FILE *in = fopen (path, "rb");
+    if (in != NULL) {
+        unsigned char *old = malloc (len + 1);
+        same = old != NULL && fread (old, 1, len + 1, in) == len && memcmp (old, buf, len) == 0;
+        free (old);
+        fclose (in);
+    }
+    bool ok = true;
+    if (!same) {
+        FILE *f = fopen (path, "wb");
+        ok = f != NULL && fwrite (buf, 1, len, f) == len;
+        if (f != NULL && fclose (f) != 0) ok = false;
+    }
+    free (buf);
+    return ok;
+}
+
+// ---------------------------------------------------------------------------
 // MIDI import
 // ---------------------------------------------------------------------------
 typedef struct { long t0, t1; int note, vel, chan, prog; } MNote;
@@ -931,19 +1167,13 @@ static int emit_len (FILE *out, int units, int grid, const char *tok, const char
     return col;
 }
 
-bool v32s_midi_to_tone (const char *path, FILE *out, int grid, int maxch, char *err, size_t errsz)
+// path only names the file in messages and in the "imported from" comment
+bool v32s_midi_data_to_tone (const unsigned char *d, long sz, const char *path, FILE *out, int grid, int maxch,
+                             char *err, size_t errsz)
 {
-    FILE *f = fopen (path, "rb");
-    if (f == NULL) { snprintf (err, errsz, "%s: cannot open", path); return false; }
-    fseek (f, 0, SEEK_END);
-    long sz = ftell (f);
-    fseek (f, 0, SEEK_SET);
-    unsigned char *d = malloc (sz > 0 ? sz : 1);
-    if (fread (d, 1, sz, f) != (size_t) sz) { fclose (f); free (d); snprintf (err, errsz, "%s: read error", path); return false; }
-    fclose (f);
-    if (sz < 14 || memcmp (d, "MThd", 4) != 0) { free (d); snprintf (err, errsz, "%s: not a Standard MIDI File", path); return false; }
+    if (sz < 14 || memcmp (d, "MThd", 4) != 0) { snprintf (err, errsz, "%s: not a Standard MIDI File", path); return false; }
     int ntrk = d[10] << 8 | d[11], div = d[12] << 8 | d[13];
-    if (div & 0x8000) { free (d); snprintf (err, errsz, "%s: SMPTE time division is not supported", path); return false; }
+    if (div & 0x8000) { snprintf (err, errsz, "%s: SMPTE time division is not supported", path); return false; }
     MNote *notes = NULL; int nn = 0, cn = 0;
     MTempo tempos[256]; int nt = 0;
     long pos = 8 + be32 (d + 4);
@@ -990,7 +1220,6 @@ bool v32s_midi_to_tone (const char *path, FILE *out, int grid, int maxch, char *
         }
         pos += 8 + len;
     }
-    free (d);
     if (nn == 0) { free (notes); snprintf (err, errsz, "%s: no notes", path); return false; }
     double bpm = (nt > 0) ? 60000000.0 / tempos[0].us_per_q : 120.0;
     int tempo = (int) lround (bpm);
@@ -1085,4 +1314,21 @@ bool v32s_midi_to_tone (const char *path, FILE *out, int grid, int maxch, char *
     free (line_of);
     free (notes);
     return true;
+}
+
+bool v32s_midi_to_tone (const char *path, FILE *out, int grid, int maxch, char *err, size_t errsz)
+{
+    FILE *f = fopen (path, "rb");
+    if (f == NULL) { snprintf (err, errsz, "%s: cannot open", path); return false; }
+    fseek (f, 0, SEEK_END);
+    long sz = ftell (f);
+    fseek (f, 0, SEEK_SET);
+    unsigned char *d = malloc (sz > 0 ? sz : 1);
+    if (d == NULL || fread (d, 1, sz, f) != (size_t) sz) {
+        fclose (f); free (d); snprintf (err, errsz, "%s: read error", path); return false;
+    }
+    fclose (f);
+    bool ok = v32s_midi_data_to_tone (d, sz, path, out, grid, maxch, err, errsz);
+    free (d);
+    return ok;
 }
