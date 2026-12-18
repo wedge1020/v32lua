@@ -139,17 +139,20 @@ int synth_emit_defines (FILE *f)
 {
     if (!synth_wanted ()) return 0;
     synth_ram_base   = next_ram_address;
-    next_ram_address = next_ram_address + SYNTH_NSLOTS * SYNTH_SLOT_WORDS + 2;
+    next_ram_address = next_ram_address + SYNTH_NSLOTS * SYNTH_SLOT_WORDS + 4;
     fprintf (f, "%%define  V32SYNTH_SLOTS           0x%.8X\n", synth_ram_base);
     fprintf (f, "%%define  V32SYNTH_MASTER          0x%.8X\n", synth_ram_base + SYNTH_NSLOTS * SYNTH_SLOT_WORDS);
     fprintf (f, "%%define  V32SYNTH_SFXNEXT         0x%.8X\n", synth_ram_base + SYNTH_NSLOTS * SYNTH_SLOT_WORDS + 1);
+    // synth.s relies on these two being neighbours, music first
+    fprintf (f, "%%define  V32SYNTH_MUSICVOL        0x%.8X\n", synth_ram_base + SYNTH_NSLOTS * SYNTH_SLOT_WORDS + 2);
+    fprintf (f, "%%define  V32SYNTH_SFXVOL          0x%.8X\n", synth_ram_base + SYNTH_NSLOTS * SYNTH_SLOT_WORDS + 3);
     fprintf (f, "%%define  V32SYNTH_NSLOTS          %d\n", SYNTH_NSLOTS);
     fprintf (f, "%%define  V32SYNTH_NMUSIC          %d\n", SYNTH_NMUSIC);
     fprintf (f, "%%define  V32SYNTH_NSFX            %d\n", SYNTH_NSLOTS - SYNTH_NMUSIC);
     fprintf (f, "%%define  V32SYNTH_FIRST_CHAN      %d\n", SYNTH_FIRST_CHAN);
     fprintf (f, "%%define  V32SYNTH_NCUES           %d\n", ncues);
     fprintf (f, "%%define  V32SYNTH_NINST           %d\n", ninst);
-    return 9;
+    return 11;
 }
 
 void synth_emit_setup (void)
@@ -239,6 +242,32 @@ static const struct { const char *name; int nargs; const char *routine; } synth_
     { NULL, 0, NULL }
 };
 
+// synth.volume(LEVEL, GROUP): the group is a name written in the call, so it picks the
+// routine at compile time. A call without it compiles as it always did.
+static const struct { const char *name; int nargs; const char *routine; } synth_volume_groups[] = {
+    { "music", 1, "__v32synth_volume_music" },
+    { "sfx",   1, "__v32synth_volume_sfx" },
+    { NULL, 0, NULL }
+};
+
+static bool emit_synth_volume (ASTNode *node, int dest_reg)
+{
+    ASTNode *level = node->as.call.args_head;
+    ASTNode *group = level ? level->next : NULL;
+    if (!group) return emit_runtime_call_intrinsic (node, dest_reg, 1, "__v32synth_volume");
+    if (group->type == NODE_STRING && !group->next)
+        for (int i = 0; synth_volume_groups[i].name; i++) {
+            if (strcmp (group->as.string_val.value, synth_volume_groups[i].name) != 0) continue;
+            level->next = NULL;            // the name is not an argument of the routine
+            emit_runtime_call_intrinsic (node, dest_reg, synth_volume_groups[i].nargs, synth_volume_groups[i].routine);
+            level->next = group;
+            return true;
+        }
+    compiler_error (ERR_SEMANTIC, node->line_number, "synth.volume(LEVEL [, GROUP]): GROUP must be "
+                    "\"music\" or \"sfx\", written in the call (leave it out for the master volume)");
+    return false;
+}
+
 bool emit_synth_intrinsic (ASTNode *node, int dest_reg, const char *func_name)
 {
     const char *fn = func_name + 6;        // after "synth."
@@ -248,6 +277,7 @@ bool emit_synth_intrinsic (ASTNode *node, int dest_reg, const char *func_name)
             compiler_error (ERR_SEMANTIC, node->line_number, "synth.%s needs a --#tone hint "
                             "(--#tone NAME \"file.tone\")", fn);
         emit_asm ("    ;; --- synth.%s (V32SYNTH) ---\n", fn);
+        if (strcmp (fn, "volume") == 0) return emit_synth_volume (node, dest_reg);
         return emit_runtime_call_intrinsic (node, dest_reg, synth_calls[i].nargs, synth_calls[i].routine);
     }
     compiler_error (ERR_SEMANTIC, node->line_number, "unknown function synth.%s (synth.play, sfx, stop, "

@@ -270,10 +270,21 @@ slide adds its rate every frame; the arpeggio steps every `arpspeed` frames.
 
 Linear ADSR in frames: attack from 0 to 1, decay to the sustain level,
 sustain until the note's gate ends, release to 0. Channel volume = level x
-instrument volume x note volume (`v`/15) x master volume, written every
-frame. A note-on is STOP, ASSIGN sound, set volume and speed, PLAY (a sound
+instrument volume x note volume (`v`/15) x master volume x group volume,
+multiplied in that order and written every frame. A note-on is STOP, ASSIGN sound, set volume and speed, PLAY (a sound
 can only be assigned to a stopped channel, and PLAY takes the loop flag from
 the sound, which the init sets on every wave).
+
+### Three volumes: master, music, effects
+
+The master volume is for every voice; the group volume is one of two, for the
+music voices (1..8) or for the effect voices (9..12). Each is a level 0..15,
+divided by 15 and clamped, 15 at the start. The voice decides the group, not
+the cue: a song started with `synth.sfx` is an effect. A change is heard at
+the next frame, on notes that already sound too. Starting or stopping a cue
+changes no level, and at level 0 the voices go on silently, so music turned
+up again is where it would have been. `v32tone` and the C model render with
+all three at 15.
 
 ### Timing
 
@@ -326,7 +337,9 @@ synth.note(VOICE, INST, NOTE [, FRAMES [, VOL]])
                          play one note: VOICE 1..12, NOTE a MIDI number
                          (60 = middle C; 0 releases the voice), FRAMES 0 = held,
                          VOL 0..15 (default 15)
-synth.volume(V)          master volume 0..15 (default 15)
+synth.volume(V [, GROUP])
+                         volume 0..15 (default 15). GROUP "music" (voices 1..8) or
+                         "sfx" (voices 9..12); without it, the master volume
 synth.playing([CUE])     true while that cue (or any music) plays
 ```
 
@@ -344,13 +357,21 @@ function main()
 end
 ```
 
+`GROUP` is written in the call as `"music"` or `"sfx"` (the compiler picks
+the routine from it); anything else is an error. An options screen:
+
+```lua
+synth.volume(options.music, "music")     -- 0..15
+synth.volume(options.effects, "sfx")
+```
+
 These names are intrinsics: they work in float and integer mode (`--int`),
 and a function or table of your own called `synth` replaces them.
 
 ### What the compiler adds
 
 Only with `--#tone`: the player (`runtime/synth.s`, about 820 lines of
-source), 242 words of RAM for the voices, the tables, and one
+source), 244 words of RAM for the voices, the tables, and one
 `<program>_synth_<wave>.vsnd` per waveform, written next to the assembly and
 added to the cartridge XML (so `assemble`/`packrom` and the build scripts
 pick them up). A program without the hint compiles to exactly the same

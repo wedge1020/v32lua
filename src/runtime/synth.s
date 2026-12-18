@@ -21,6 +21,8 @@
 ;;   V32SYNTH_NSFX        sfx voices (NSLOTS - NMUSIC)
 ;;   V32SYNTH_FIRST_CHAN  SPU channel of slot 0 (4: slots use 4..15)
 ;;   V32SYNTH_MASTER      master volume (float 0..1)
+;;   V32SYNTH_MUSICVOL    volume of the music voices (float 0..1)
+;;   V32SYNTH_SFXVOL      volume of the sfx voices (float 0..1)
 ;;   V32SYNTH_SFXNEXT     next sfx slot (0..NSLOTS-NMUSIC-1)
 ;;   V32SYNTH_NCUES       songs + sfx; V32SYNTH_NINST instruments
 ;; ROM (synth_emit_rom): __v32synth_inst (20 words per instrument),
@@ -33,7 +35,9 @@
 ;;   8 envelope stage (0 off 1 attack 2 decay 3 sustain 4 release)
 ;;   9 frames in the stage  10 level (float)  11 level at release (float)
 ;;   12 frames since the note-on  13 slide so far (float, semitones)
-;;   14 SPU channel  15 owner (cue + 1; 0: synth.note)  16-19 spare
+;;   14 SPU channel  15 owner (cue + 1; 0: synth.note)
+;;   16 address of its group's volume (V32SYNTH_MUSICVOL or V32SYNTH_SFXVOL)
+;;   17-19 spare
 ;; Instrument words: 0 sound  1 volume (f)  2 attack  3 decay  4 sustain (f)
 ;;   5 release  6 vibrato depth (f, semitones)  7 vibrato rate (f, rad/frame)
 ;;   8 vibrato delay  9 slide (f, semitones/frame)  10 fixed note (-1: none)
@@ -44,7 +48,7 @@
 ;; ============================================================================
 
 ;; ----------------------------------------------------------------------------
-;; __v32synth_init: waves loop, slots cleared, master volume 1. Saves all.
+;; __v32synth_init: waves loop, slots cleared, all volumes 1. Saves all.
 ;; ----------------------------------------------------------------------------
 __v32synth_init:
     PUSH  R1
@@ -85,12 +89,19 @@ __v32synth_init_chan:
     OUT   SPU_SelectedChannel, R3
     OUT   SPU_Command, SPUCommand_StopSelectedChannel
     OUT   SPU_ChannelVolume, 0.0
+    IADD  R4, 2                         ; word 16: the volume of its group
+    MOV   R3, R2
+    IGE   R3, V32SYNTH_NMUSIC           ; 0 music, 1 sfx
+    IADD  R3, V32SYNTH_MUSICVOL         ; (V32SYNTH_SFXVOL is the next word)
+    MOV   [R4], R3
     IADD  R2, 1
     MOV   R3, R2
     ILT   R3, V32SYNTH_NSLOTS
     JT    R3, __v32synth_init_slot
     MOV   R3, 1.0
     MOV   [V32SYNTH_MASTER], R3
+    MOV   [V32SYNTH_MUSICVOL], R3
+    MOV   [V32SYNTH_SFXVOL], R3
     MOV   R3, 0
     MOV   [V32SYNTH_SFXNEXT], R3
     POP   R4
@@ -399,13 +410,17 @@ __v32synth_voice_pitch:
     POW   R7, R6
     MOV   R8, [R4+18]
     FMUL  R7, R8
-    ;; volume = level * instrument volume * event volume * master
+    ;; volume = level * instrument volume * event volume * master * group
+    ;; (in this order, as in every player: the same float from all of them)
     MOV   R8, [R1+10]
     MOV   R9, [R4+1]
     FMUL  R8, R9
     MOV   R9, [R1+7]
     FMUL  R8, R9
     MOV   R9, [V32SYNTH_MASTER]
+    FMUL  R8, R9
+    MOV   R9, [R1+16]                   ; V32SYNTH_MUSICVOL or V32SYNTH_SFXVOL
+    MOV   R9, [R9]
     FMUL  R8, R9
     MOV   R9, [R1+14]
     OUT   SPU_SelectedChannel, R9
@@ -731,7 +746,11 @@ __v32synth_note_done:
     RET
 
 ;; ----------------------------------------------------------------------------
-;; synth.volume(level): master volume 0..15 (15: full). Returns nil.
+;; synth.volume(level [, "music" | "sfx"]): a level 0..15 (15: full) for every
+;; voice, for the music voices (slots 0..NMUSIC-1) or for the effect voices.
+;; The three levels multiply; each takes effect at the next __v32synth_frame,
+;; on notes that already sound too. The compiler picks the routine from the
+;; group's name (synth.c). A nil level changes nothing. Returns nil.
 ;; ----------------------------------------------------------------------------
 __v32synth_volume:
     PUSH  BP
@@ -739,22 +758,8 @@ __v32synth_volume:
     PUSH  R1
     PUSH  R2
     MOV   R1, [BP+2]
-    MOV   R2, R1
-    IEQ   R2, BOXED_NIL
-    JT    R2, __v32synth_volume_done
-    CFI   R1 ;#i
-    MOV   R2, R1
-    ILT   R2, 0
-    JF    R2, __v32synth_volume_high
-    MOV   R1, 0
-__v32synth_volume_high:
-    MOV   R2, R1
-    IGT   R2, 15
-    JF    R2, __v32synth_volume_set
-    MOV   R1, 15
-__v32synth_volume_set:
-    CIF   R1
-    FDIV  R1, 15.0
+    CALL  __v32synth_volume_level
+    JF    R2, __v32synth_volume_done
     MOV   [V32SYNTH_MASTER], R1
 __v32synth_volume_done:
     MOV   R0, BOXED_NIL
@@ -762,6 +767,54 @@ __v32synth_volume_done:
     POP   R1
     MOV   SP, BP
     POP   BP
+    RET
+__v32synth_volume_music:
+    PUSH  BP
+    MOV   BP, SP
+    PUSH  R1
+    PUSH  R2
+    MOV   R1, [BP+2]
+    CALL  __v32synth_volume_level
+    JF    R2, __v32synth_volume_music_done
+    MOV   [V32SYNTH_MUSICVOL], R1
+__v32synth_volume_music_done:
+    MOV   R0, BOXED_NIL
+    POP   R2
+    POP   R1
+    MOV   SP, BP
+    POP   BP
+    RET
+__v32synth_volume_sfx:
+    PUSH  BP
+    MOV   BP, SP
+    PUSH  R1
+    PUSH  R2
+    MOV   R1, [BP+2]
+    CALL  __v32synth_volume_level
+    JF    R2, __v32synth_volume_sfx_done
+    MOV   [V32SYNTH_SFXVOL], R1
+__v32synth_volume_sfx_done:
+    MOV   R0, BOXED_NIL
+    POP   R2
+    POP   R1
+    MOV   SP, BP
+    POP   BP
+    RET
+
+;; ----------------------------------------------------------------------------
+;; __v32synth_volume_level: R1 = a Lua number (or nil) -> R1 = level / 15 as a
+;; float, clamped to 0..1; R2 = 0 for nil, else 1.
+;; ----------------------------------------------------------------------------
+__v32synth_volume_level:
+    MOV   R2, R1
+    INE   R2, BOXED_NIL
+    JF    R2, __v32synth_volume_level_done
+    CFI   R1 ;#i
+    IMAX  R1, 0
+    IMIN  R1, 15
+    CIF   R1
+    FDIV  R1, 15.0
+__v32synth_volume_level_done:
     RET
 
 ;; ----------------------------------------------------------------------------

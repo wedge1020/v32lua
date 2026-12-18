@@ -135,6 +135,9 @@ Both layers' known gaps are listed in the README roadmap and `doc/PICO8.md`,
   `v32s_render()` must change together: `v32tone render` is compared with a
   cart's `v32sim --spu-trace` output. Voices use SPU channels 4..15; with the
   hint `sfx.play()` round robin is 1..3 (`;#if SYNTH` in `vircon32.s`).
+  `synth.volume(v, "music"|"sfx")` picks its routine at compile time
+  (`emit_synth_volume`); slot word 16 is the address of the slot's group
+  volume, and `V32SYNTH_MUSICVOL` / `V32SYNTH_SFXVOL` must stay neighbours.
   Tests: `testing/synth/`; demo: `demos/synth/`.
 - **`--#tilemap` paths are relative to the source file** (`path_beside` in
   `pathutil.c`, like the texture/sound paths), not to the current directory.

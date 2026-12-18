@@ -1,6 +1,10 @@
 # Changelog
 
 ## 20261218-dev
+- **V32SYNTH: separate music and effect volumes, `synth.volume(LEVEL, "music" | "sfx")`.** An options screen can now turn the music down and leave the effects alone. Each group has its own level, 0..15 (15 at the start), multiplied with the master volume that `synth.volume(LEVEL)` still sets: `"music"` is voices 1..8, `"sfx"` voices 9..12. It applies from the next frame, to notes already playing too; at 0 the music goes on silently. The group is a name written in the call (it picks the routine at compile time); anything else is an error. Before, any second argument was ignored.
+  - Unchanged: a program without `--#tone` compiles to the same assembly (every program in `testing/` and `demos/`, in float, `--int`, `--gc arena` and `--gc marksweep`), and with both groups at 15 the synth writes the same bits to the SPU (the demo song with four effects, 1,500 frames, `v32sim --spu-trace`). The `.tone` format, `src/v32synth.c` and `v32tone` are untouched.
+  - Cost: 2 words of RAM, 64 bytes of cartridge, 3 cycles per sounding voice (that demo: 693 cycles a frame on average, was 676).
+  - `src/runtime/synth.s`, `src/synth.c`, `src/runtime_clobbers.h` (regenerated). Docs: `doc/V32SYNTH.md`, `doc/API.md` (en/es/fr), AGENTS.md. Tests: `testing/synth/04_synth_volume_groups.lua` (16 checks), `testing/fail/synth_volume00.lua`.
 - **Docs: V32SYNTH in Spanish and French.** The Spanish and French translations now cover the tone synth, as the English ones did in 20261217-dev: `doc/API.es.md` / `doc/API.fr.md` have the "Tone synth: synth.\*" section (table of contents, two rows in the quick reference, the calls, the notes on cues, voices, channels and modes, the example and `v32tone`); `README.es.md` / `README.fr.md` and `doc/USAGE.es.md` / `doc/USAGE.fr.md` have the `--#tone` row in their hint tables; `man/v32lua.es.1` / `man/v32lua.fr.1` list `synth.*` and `--#tone` and describe the hint. `doc/V32SYNTH.md` stays in English, like the other documents under `doc/` except API and USAGE. The compiler is unchanged apart from its version string.
 
 ## 20261217-dev

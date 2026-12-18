@@ -119,7 +119,7 @@ function behind it. A function of your own with the same name (`spr`,
 | `sfx.play(snd [, ch [, vol [, speed]]])` | channel | Plays an effect on the next of channels 1–15. |
 | `sfx.stop([ch])`, `sfx.volume(vol [, ch])` | nil | Stops effects (channels 1–15), sets volume. |
 | `synth.play(BANK.song)`, `synth.sfx(BANK.sfx)` | nil | V32SYNTH (`--#tone`): plays a song or an effect written as notes in a `.tone` file. [Details](#tone-synth-synth) |
-| `synth.note(voice, BANK.inst, note [, frames [, vol]])`, `synth.stop([cue])`, `synth.volume(v)`, `synth.playing([cue])` | nil / boolean | One note on a synth voice, stop, master volume 0–15, is it playing. |
+| `synth.note(voice, BANK.inst, note [, frames [, vol]])`, `synth.stop([cue])`, `synth.volume(v [, "music" \| "sfx"])`, `synth.playing([cue])` | nil / boolean | One note on a synth voice, stop, volume 0–15 (master, or of the music or effect voices), is it playing. |
 | `ioports.spu.cmd(mode)` (or `.command`) | nil | Raw SPU command on the selected channel. [Details](#ioportsspucmd--the-raw-escape-hatch) |
 
 *Tilemaps, memory card, system*
@@ -526,7 +526,7 @@ synth.play(CUE)                              start a song (stops the one playing
 synth.sfx(CUE)                               start an effect on the next effect voice
 synth.stop([CUE])                            stop that cue, or everything the synth plays
 synth.note(VOICE, INST, NOTE [, FRAMES [, VOL]])
-synth.volume(V)                              master volume 0..15 (default 15)
+synth.volume(V [, GROUP])                    volume 0..15 (default 15): master, or of GROUP, "music" or "sfx"
 synth.playing([CUE])                         -> boolean (no CUE: any song)
 ```
 

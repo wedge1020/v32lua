@@ -122,7 +122,7 @@ nombre (`spr`, `rgba`, `color`, …) reemplaza al intrínseco.
 | `sfx.play(snd [, ch [, vol [, speed]]])` | canal | Reproduce un efecto en el siguiente de los canales 1–15. |
 | `sfx.stop([ch])`, `sfx.volume(vol [, ch])` | nil | Detiene los efectos (canales 1–15), establece el volumen. |
 | `synth.play(BANK.song)`, `synth.sfx(BANK.sfx)` | nil | V32SYNTH (`--#tone`): reproduce una canción o un efecto escritos como notas en un archivo `.tone`. [Detalles](#sintetizador-de-tonos-synth) |
-| `synth.note(voice, BANK.inst, note [, frames [, vol]])`, `synth.stop([cue])`, `synth.volume(v)`, `synth.playing([cue])` | nil / booleano | Una nota en una voz del sintetizador, detener, volumen general 0–15, si está sonando. |
+| `synth.note(voice, BANK.inst, note [, frames [, vol]])`, `synth.stop([cue])`, `synth.volume(v [, "music" \| "sfx"])`, `synth.playing([cue])` | nil / booleano | Una nota en una voz del sintetizador, detener, volumen 0–15 (general, o de las voces de música o de efectos), si está sonando. |
 | `ioports.spu.cmd(mode)` (o `.command`) | nil | Comando SPU en bruto sobre el canal seleccionado. [Detalles](#ioportsspucmd--la-vía-de-escape-en-bruto) |
 
 *Mapas de mosaicos, tarjeta de memoria, sistema*
@@ -561,7 +561,7 @@ synth.play(CUE)                              inicia una canción (detiene la que
 synth.sfx(CUE)                               inicia un efecto en la siguiente voz de efectos
 synth.stop([CUE])                            detiene esa canción o efecto, o todo lo que toca el sintetizador
 synth.note(VOICE, INST, NOTE [, FRAMES [, VOL]])
-synth.volume(V)                              volumen general 0..15 (por defecto 15)
+synth.volume(V [, GRUPO])                    volumen 0..15 (por defecto 15): general, o de GRUPO, "music" o "sfx"
 synth.playing([CUE])                         -> booleano (sin CUE: cualquier canción)
 ```
 
