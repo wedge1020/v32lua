@@ -33,6 +33,7 @@ la consola no tiene ni lo uno ni lo otro; ver
   - [ioports.\* — todos los puertos de hardware](#ioports--every-hardware-port)
   - [Biblioteca estándar](#standard-library)
 - [Sonido: music.\* / sfx.\*](#sonido-music--sfx)
+- [Sintetizador de tonos: synth.\*](#sintetizador-de-tonos-synth)
 - [ioports.spu.cmd() — la vía de escape en bruto](#ioportsspucmd--la-vía-de-escape-en-bruto)
 - [Puertos de E/S booleanos](#puertos-de-es-booleanos)
 - [Sistema: system.\*](#sistema-system)
@@ -120,6 +121,8 @@ nombre (`spr`, `rgba`, `color`, …) reemplaza al intrínseco.
 | `music.volume(vol [, ch])` | nil | Volumen del canal. |
 | `sfx.play(snd [, ch [, vol [, speed]]])` | canal | Reproduce un efecto en el siguiente de los canales 1–15. |
 | `sfx.stop([ch])`, `sfx.volume(vol [, ch])` | nil | Detiene los efectos (canales 1–15), establece el volumen. |
+| `synth.play(BANK.song)`, `synth.sfx(BANK.sfx)` | nil | V32SYNTH (`--#tone`): reproduce una canción o un efecto escritos como notas en un archivo `.tone`. [Detalles](#sintetizador-de-tonos-synth) |
+| `synth.note(voice, BANK.inst, note [, frames [, vol]])`, `synth.stop([cue])`, `synth.volume(v)`, `synth.playing([cue])` | nil / booleano | Una nota en una voz del sintetizador, detener, volumen general 0–15, si está sonando. |
 | `ioports.spu.cmd(mode)` (o `.command`) | nil | Comando SPU en bruto sobre el canal seleccionado. [Detalles](#ioportsspucmd--la-vía-de-escape-en-bruto) |
 
 *Mapas de mosaicos, tarjeta de memoria, sistema*
@@ -544,6 +547,57 @@ declarado como parámetro, o mencionado en ensamblador en línea en
 cualquier parte del AST.
 
 ---
+
+## Sintetizador de tonos: synth.\*
+
+Con una pista `--#tone NOMBRE "archivo.tone"`, el programa lleva la música y
+los efectos de sonido como notas (un archivo `.tone`: instrumentos, y
+canciones escritas en MML) en lugar de grabaciones, y un pequeño reproductor
+dentro del cartucho los toca en los canales 4–15 de la SPU. El formato, el
+reproductor y las mediciones están en [V32SYNTH.md](V32SYNTH.md).
+
+```
+synth.play(CUE)                              inicia una canción (detiene la que suena)
+synth.sfx(CUE)                               inicia un efecto en la siguiente voz de efectos
+synth.stop([CUE])                            detiene esa canción o efecto, o todo lo que toca el sintetizador
+synth.note(VOICE, INST, NOTE [, FRAMES [, VOL]])
+synth.volume(V)                              volumen general 0..15 (por defecto 15)
+synth.playing([CUE])                         -> booleano (sin CUE: cualquier canción)
+```
+
+* `CUE` es `NOMBRE.song` o `NOMBRE.sfx`, `INST` es `NOMBRE.instrument`:
+  números que el compilador toma del archivo `.tone` (en tiempo de ejecución
+  no existe ninguna tabla). Un nombre que no está en el archivo es un error
+  de compilación que enumera los nombres que sí están.
+* `synth.note`: `VOICE` 1–12 (1–8 son las voces de música, 9–12 las de
+  efectos), `NOTE` un número de nota MIDI (60 = do central, 69 = la de
+  440 Hz; 0 libera la voz), `FRAMES` cuántos fotogramas hasta la liberación
+  (0 o nada: hasta la nota siguiente), `VOL` 0–15 (por defecto 15).
+* El sintetizador usa los canales 4–15 de la SPU. Con `--#tone`,
+  `sfx.play()` sin canal se reparte por turnos solo entre los canales 1–3;
+  `music.play()` sigue en el canal 0.
+* Sin `--#tone`, cualquier llamada a `synth.*` es un error de compilación.
+  Una función o tabla propia llamada `synth` sustituye a estas.
+* Funciona en modo de coma flotante y en modo entero (`--int`). No en modo
+  PICO-8 ni TIC-80.
+
+```lua
+--#tone tunes "chiptune.tone"
+
+function main()
+    synth.play(tunes.theme)
+    while true do
+        if btnp(5) then synth.sfx(tunes.coin) end
+        if btnp(8) then synth.note(8, tunes.arp, 64, 20) end   -- Y: un mi4
+        system.wait()
+    end
+end
+```
+
+`v32tone render chiptune.tone theme theme.wav` reproduce una canción en un
+archivo WAV sin construir un cartucho; `v32tone check chiptune.tone` da su
+tamaño y avisa cuando suena demasiado fuerte o un canal se desfasa. Hay un
+ejemplo completo en `demos/synth`.
 
 ## ioports.spu.cmd() — la vía de escape en bruto
 

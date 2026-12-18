@@ -1,4 +1,4 @@
-.TH V32LUA 1 "décembre 2026" "v32lua 20261217-dev" "Commandes utilisateur"
+.TH V32LUA 1 "décembre 2026" "v32lua 20261218-dev" "Commandes utilisateur"
 .SH NOM
 v32lua \- compile un sous-ensemble de Lua en assembleur Vircon32 et en XML de cartouche
 .SH SYNOPSIS
@@ -587,7 +587,7 @@ cha\(^ines
 de variables Lua ; une surface native d'intrins\(`eques mat\('erielles \(`a co\(^ut
 nul
 .RI ( ioports.gpu.* ", " ioports.spu.* ", " ioports.inp.* ", "
-.IR music.*/sfx.* ", " tilemap.* ", " system.* ) ;
+.IR music.*/sfx.* ", " synth.* ", " tilemap.* ", " system.* ) ;
 des couches d'API compatibles TIC-80 et PICO-8, choisies par cartouche avec
 une indication
 .B \-\-#api
@@ -787,7 +787,7 @@ commentaires de ligne
 analys\('es par l'\('etape de pr\('eprocesseur et utilis\('es pour produire le fichier XML
 compagnon :
 .BR \-\-#version ", " \-\-#title ", " \-\-#titleopt ", " \-\-#no\-diff\-opt\-title ", " \-\-#assembler ", " \-\-#api ", " \-\-#texture ,
-.BR \-\-#sound ", " \-\-#tilemap ", " \-\-#p8 ", " \-\-#rate ,
+.BR \-\-#sound ", " \-\-#tilemap ", " \-\-#tone ", " \-\-#p8 ", " \-\-#rate ,
 .BR \-\-#bezel ", " \-\-#fast\-circles ", " \-\-#keyboard ,
 .BR \-\-#gc ", " \-\-#gc\-check ", " \-\-#mouse ", et " \-\-#include .
 Le XML nomme les fichiers
@@ -811,6 +811,17 @@ position dans le XML g\('en\('er\('e.
 Le chemin d'un
 .B \-\-#tilemap
 est relatif au dossier du fichier source, comme ceux des textures et des sons.
+.B \-\-#tone
+.I NOM
+.RI \(dq fichier.tone \(dq
+ajoute de la musique et des effets sonores V32SYNTH \('ecrits en notes
+.RB ( synth.play ( NOM.song ),
+.BR synth.sfx ", " synth.note ) ;
+le compilateur \('ecrit un petit
+.I .vsnd
+par forme d'onde \(`a c\(^ot\('e de l'assembleur et l'ajoute au XML
+(voir doc/V32SYNTH.md et
+.BR v32tone ).
 Une directive illisible est signal\('ee : un
 .BR \-\-#texture ", " \-\-#sound ", " \-\-#tilemap " ou " \-\-#include
 illisible (un chemin sans guillemets doubles, par exemple) est une erreur ; un

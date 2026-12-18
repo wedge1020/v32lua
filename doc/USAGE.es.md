@@ -95,6 +95,7 @@ archivo.
 | `--#version "1.2"` | Versión del cartucho. |
 | `--#texture NOMBRE "ruta/imagen.png"` | Añade una textura. `NOMBRE` pasa a ser una global con su número de textura (0, 1, 2, … en orden). |
 | `--#sound NOMBRE "ruta/sonido.wav"` | Añade un sonido. `NOMBRE` contiene su número de sonido (0, 1, 2, …). |
+| `--#tone NOMBRE "ruta/cancion.tone"` | Música y efectos de sonido como notas (V32SYNTH): `synth.play(NOMBRE.song)`. Ver [V32SYNTH.md](V32SYNTH.md) y [API.es.md](API.es.md#sintetizador-de-tonos-synth). El compilador escribe un pequeño `.vsnd` por forma de onda junto al ensamblador y lo añade al XML. |
 | `--#tilemap NOMBRE "ruta/mapa.csv"` | Incrusta un mapa de mosaicos en el programa (ver [API.es.md](API.es.md#mapa-de-mosaicos-tilemap)). La ruta es relativa a la carpeta del archivo fuente que se compila, como las rutas de texturas y sonidos (no al directorio actual). |
 | `--#include "archivo.lua"` | Inserta aquí otro archivo fuente. |
 | `--#api "pico8"` / `"tic80"` / `"vircon32"` | Elige la API, con los mismos valores que `--api` (`native` y `v32` también significan `vircon32`). |

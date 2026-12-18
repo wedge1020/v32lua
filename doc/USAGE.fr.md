@@ -97,6 +97,7 @@ haut du fichier.
 | `--#version "1.2"` | Version de la cartouche. |
 | `--#texture NOM "chemin/image.png"` | Ajoute une texture. `NOM` devient une globale contenant son numéro de texture (0, 1, 2, … dans l'ordre). |
 | `--#sound NOM "chemin/son.wav"` | Ajoute un son. `NOM` contient son numéro de son (0, 1, 2, …). |
+| `--#tone NOM "chemin/morceau.tone"` | Musique et effets sonores en notes (V32SYNTH) : `synth.play(NOM.song)`. Voir [V32SYNTH.md](V32SYNTH.md) et [API.fr.md](API.fr.md#synthétiseur-de-sons--synth). Le compilateur écrit un petit `.vsnd` par forme d'onde à côté de l'assembleur et l'ajoute au XML. |
 | `--#tilemap NOM "chemin/carte.csv"` | Intègre une carte de tuiles au programme (voir [API.fr.md](API.fr.md#tilemap--tilemap)). Le chemin est relatif au dossier du fichier source compilé, comme les chemins des textures et des sons (et non au répertoire courant). |
 | `--#include "fichier.lua"` | Insère ici un autre fichier source. |
 | `--#api "pico8"` / `"tic80"` / `"vircon32"` | Choisit l'API, avec les mêmes valeurs que `--api` (`native` et `v32` signifient aussi `vircon32`). |

@@ -33,6 +33,7 @@ modifié — la console n'a ni l'un ni l'autre ; voir
   - [ioports.\* — tous les ports matériels](#ioports--every-hardware-port)
   - [Bibliothèque standard](#standard-library)
 - [Son : music.\* / sfx.\*](#son--music--sfx)
+- [Synthétiseur de sons : synth.\*](#synthétiseur-de-sons--synth)
 - [ioports.spu.cmd() — l'échappatoire brute](#ioportsspucmd--léchappatoire-brute)
 - [Ports d'E/S booléens](#ports-des-booléens)
 - [Système : system.\*](#système--system)
@@ -120,6 +121,8 @@ nom (`spr`, `rgba`, `color`, …) remplace l'intrinsèque.
 | `music.volume(vol [, ch])` | nil | Volume du canal. |
 | `sfx.play(snd [, ch [, vol [, speed]]])` | canal | Joue un effet sur le prochain des canaux 1–15. |
 | `sfx.stop([ch])`, `sfx.volume(vol [, ch])` | nil | Arrête les effets (canaux 1–15), règle le volume. |
+| `synth.play(BANK.song)`, `synth.sfx(BANK.sfx)` | nil | V32SYNTH (`--#tone`) : joue un morceau ou un effet écrits en notes dans un fichier `.tone`. [Détails](#synthétiseur-de-sons--synth) |
+| `synth.note(voice, BANK.inst, note [, frames [, vol]])`, `synth.stop([cue])`, `synth.volume(v)`, `synth.playing([cue])` | nil / booléen | Une note sur une voix du synthétiseur, arrêt, volume général 0–15, joue-t-il. |
 | `ioports.spu.cmd(mode)` (ou `.command`) | nil | Commande SPU brute sur le canal sélectionné. [Détails](#ioportsspucmd--léchappatoire-brute) |
 
 *Tilemaps, carte mémoire, système*
@@ -548,6 +551,58 @@ variable de boucle, déclaré comme paramètre, ou mentionné dans de
 l'assembleur en ligne n'importe où dans l'AST.
 
 ---
+
+## Synthétiseur de sons : synth.\*
+
+Avec un indice `--#tone NOM "fichier.tone"`, le programme emporte la musique
+et les effets sonores sous forme de notes (un fichier `.tone` : des
+instruments, et des morceaux écrits en MML) plutôt que d'enregistrements, et
+un petit lecteur dans la cartouche les joue sur les canaux 4–15 du SPU. Le
+format, le lecteur et les mesures sont dans [V32SYNTH.md](V32SYNTH.md).
+
+```
+synth.play(CUE)                              lance un morceau (arrête celui qui joue)
+synth.sfx(CUE)                               lance un effet sur la prochaine voix d'effets
+synth.stop([CUE])                            arrête ce morceau ou cet effet, ou tout ce que joue le synthé
+synth.note(VOICE, INST, NOTE [, FRAMES [, VOL]])
+synth.volume(V)                              volume général 0..15 (15 par défaut)
+synth.playing([CUE])                         -> booléen (sans CUE : n'importe quel morceau)
+```
+
+* `CUE` est `NOM.song` ou `NOM.sfx`, `INST` est `NOM.instrument` : des
+  nombres que le compilateur tire du fichier `.tone` (aucune table n'existe à
+  l'exécution). Un nom absent du fichier est une erreur de compilation qui
+  liste les noms présents.
+* `synth.note` : `VOICE` 1–12 (1–8 sont les voix de musique, 9–12 les voix
+  d'effets), `NOTE` un numéro de note MIDI (60 = do central, 69 = la à
+  440 Hz ; 0 relâche la voix), `FRAMES` le nombre d'images avant le
+  relâchement (0 ou rien : jusqu'à la note suivante), `VOL` 0–15 (15 par
+  défaut).
+* Le synthé utilise les canaux 4–15 du SPU. Avec `--#tone`, `sfx.play()`
+  sans canal tourne uniquement sur les canaux 1–3 ; `music.play()` reste sur
+  le canal 0.
+* Sans `--#tone`, tout appel à `synth.*` est une erreur de compilation. Une
+  fonction ou une table à vous nommée `synth` remplace celles-ci.
+* Fonctionne en mode flottant comme en mode entier (`--int`). Pas en mode
+  PICO-8 ni TIC-80.
+
+```lua
+--#tone tunes "chiptune.tone"
+
+function main()
+    synth.play(tunes.theme)
+    while true do
+        if btnp(5) then synth.sfx(tunes.coin) end
+        if btnp(8) then synth.note(8, tunes.arp, 64, 20) end   -- Y : un mi4
+        system.wait()
+    end
+end
+```
+
+`v32tone render chiptune.tone theme theme.wav` joue un morceau dans un
+fichier WAV sans construire de cartouche ; `v32tone check chiptune.tone`
+donne sa taille et avertit quand il est trop fort ou qu'un canal se décale.
+Un exemple complet se trouve dans `demos/synth`.
 
 ## ioports.spu.cmd() — l'échappatoire brute
 

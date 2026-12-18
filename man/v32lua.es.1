@@ -1,4 +1,4 @@
-.TH V32LUA 1 "diciembre de 2026" "v32lua 20261217-dev" "Comandos de usuario"
+.TH V32LUA 1 "diciembre de 2026" "v32lua 20261218-dev" "Comandos de usuario"
 .SH NOMBRE
 v32lua \- compila un subconjunto de Lua a ensamblador de Vircon32 y XML de cartucho
 .SH SINOPSIS
@@ -585,7 +585,7 @@ cadenas
 de variables Lua; una superficie nativa de intr\('insecas de hardware de coste
 cero
 .RI ( ioports.gpu.* ", " ioports.spu.* ", " ioports.inp.* ", "
-.IR music.*/sfx.* ", " tilemap.* ", " system.* );
+.IR music.*/sfx.* ", " synth.* ", " tilemap.* ", " system.* );
 capas de API compatibles con TIC-80 y PICO-8, seleccionadas por cartucho con
 una indicaci\('on
 .BR \-\-#api ;
@@ -780,7 +780,7 @@ Los metadatos y recursos del cartucho se declaran con comentarios de l\('inea
 analizados en la etapa de preprocesado y usados para generar el archivo XML
 asociado:
 .BR \-\-#version ", " \-\-#title ", " \-\-#titleopt ", " \-\-#no\-diff\-opt\-title ", " \-\-#assembler ", " \-\-#api ", " \-\-#texture ,
-.BR \-\-#sound ", " \-\-#tilemap ", " \-\-#p8 ", " \-\-#rate ,
+.BR \-\-#sound ", " \-\-#tilemap ", " \-\-#tone ", " \-\-#p8 ", " \-\-#rate ,
 .BR \-\-#bezel ", " \-\-#fast\-circles ", " \-\-#keyboard ,
 .BR \-\-#gc ", " \-\-#gc\-check ", " \-\-#mouse ", y " \-\-#include .
 El XML nombra los archivos
@@ -804,6 +804,17 @@ coinciden con su posici\('on en el XML generado.
 La ruta de un
 .B \-\-#tilemap
 es relativa a la carpeta del archivo fuente, como las de texturas y sonidos.
+.B \-\-#tone
+.I NOMBRE
+.RI \(dq archivo.tone \(dq
+a\(~nade m\('usica y efectos de sonido V32SYNTH escritos como notas
+.RB ( synth.play ( NOMBRE.song ),
+.BR synth.sfx ", " synth.note );
+el compilador escribe un peque\(~no
+.I .vsnd
+por forma de onda junto al ensamblador y lo a\(~nade al XML
+(v\('ease doc/V32SYNTH.md y
+.BR v32tone ).
 Una directiva ilegible se avisa: un
 .BR \-\-#texture ", " \-\-#sound ", " \-\-#tilemap " o " \-\-#include
 ilegible (una ruta sin comillas dobles, por ejemplo) es un error; un
