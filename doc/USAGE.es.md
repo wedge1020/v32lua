@@ -575,7 +575,10 @@ TIC-80 necesitan floats y se rechazan con `--int`.
 `0x7FFFFFFF` guardan cadenas, tablas, funciones, `nil` y booleanos, así
 que un número ahí no se lee como número. Un literal en ese rango da un
 aviso; la aritmética da la vuelta en 32 bits como `IADD`/`IMUL` y también
-puede caer ahí. `math.huge` es `math.maxinteger`. Los literales se toman
+puede caer ahí. El caso habitual es un color: un alfa de exactamente 127 da
+`0x7Fxxxxxx`. `rgba()` convierte ese alfa en 126 en modo entero; un programa
+que empaqueta los colores por su cuenta (`a << 24 | ...`) debe hacer lo mismo.
+`math.huge` es `math.maxinteger`. Los literales se toman
 módulo 2^32: `0xFFFFFFFF` es -1, `0x80000000` es `math.mininteger`.
 
 **De dónde salen los floats.** Un valor es float cuando el programa lo dice:

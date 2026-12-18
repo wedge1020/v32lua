@@ -239,6 +239,15 @@ static void rgba_push_component (ASTNode *arg, const char *fname, const char *na
     unlock_register (reg);
 }
 
+// --int: the words 0x7F000000..0x7FFFFFFF are strings, tables, functions and
+// nil, so a color whose alpha is exactly 127 would not be a number any more:
+// arithmetic on it, or passing it on, would take it for a boxed value. Such
+// an alpha becomes 126, so rgba() always gives a number.
+static unsigned int rgba_int_alpha (unsigned int a)
+{
+    return ((g_int_mode || g_intmode_floatemu) && a == 127) ? 126 : a;
+}
+
 static const char *rgba_names[4] = { "red", "green", "blue", "alpha" };
 
 // The packed word of (r, g, b [, a]) when every component is a numeric
@@ -254,6 +263,7 @@ bool rgba_static_word (ASTNode **args, int argc, unsigned int *word)
         return false;
     unsigned int c[4];
     for (int i = 0; i < 4; i++) c[i] = rgba_fold_component (v[i], "", rgba_names[i], 0, false);
+    c[3] = rgba_int_alpha (c[3]);
     *word = (c[3] << 24) | (c[2] << 16) | (c[1] << 8) | c[0];
     return true;
 }
@@ -292,6 +302,7 @@ int emit_pack_rgba (const char *fname, ASTNode **args, int argc, int line)
         unsigned int c[4];
         for (int i = 0; i < 4; i++)
             c[i] = rgba_fold_component (v[i], fname, rgba_names[i], line, true);
+        c[3] = rgba_int_alpha (c[3]);
         unsigned int packed = (c[3] << 24) | (c[2] << 16) | (c[1] << 8) | c[0];
 
         int color_reg = allocate_register ();
@@ -324,6 +335,11 @@ static int rgba_pop_pack (void)
     register_pinned[tmp] = 1;
 
     emit_asm ("POP R%d ; alpha\n", acc);
+    if (g_int_mode || g_intmode_floatemu) {
+        emit_asm ("MOV R0, R%d\n", acc);
+        emit_asm ("IEQ R0, 127\n");
+        emit_asm ("ISUB R%d, R0 ; --int: alpha 127 -> 126 (0x7Fxxxxxx is not a number)\n", acc);
+    }
     emit_asm ("SHL R%d, 8\n", acc);
     emit_asm ("POP R%d ; blue\n", tmp);
     emit_asm ("OR R%d, R%d\n", acc, tmp);

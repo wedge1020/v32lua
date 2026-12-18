@@ -450,10 +450,11 @@ __relcmp_error:
 ;; ---------------------------------------------------------------------------
 ;; __str_length: R0 = raw string address -> R4 = its length (an integer).
 ;; Clobbers R0 only. Strings carry no length and are never changed once
-;; built, so the length of a LONG string (>= 64 words: the number-to-text
-;; scratch buffers, which are rewritten in place, are shorter) is remembered
-;; in STRLEN_CACHE -- a loop calling string.byte(s, i) over one big string
-;; measures it once, not once per call.
+;; built, so the length of the last string measured is remembered in
+;; STRLEN_CACHE -- a loop calling string.byte(s, i) over one string measures it
+;; once, not once per call. Not for a SHORT string in RAM (< 64 words): the
+;; number-to-text scratch buffers are rewritten in place. A string in ROM
+;; (a literal) never changes, whatever its length.
 ;; ---------------------------------------------------------------------------
 __str_length:
     MOV  R4, STRLEN_CACHE
@@ -477,9 +478,13 @@ __str_length_loop:
     IADD R4, 1
     JMP  __str_length_loop
 __str_length_done:
+    MOV  R0, R5
+    IGE  R0, 0x10000000          ; BIOS or cartridge ROM
+    JT   R0, __str_length_keep
     MOV  R0, R4
     ILT  R0, 64
     JT   R0, __str_length_ret
+__str_length_keep:
     MOV  R0, STRLEN_CACHE
     MOV  [R0], R5
     IADD R0, 1

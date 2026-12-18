@@ -1,0 +1,10 @@
+# a bracket ends an instrument's name: @maj]2 c, @maj[c]2 and [c @maj]2 d
+tempo 120
+instrument maj wave=sine
+instrument min wave=square
+song plain
+1: @maj o4 l8 c d @min c d @min e @maj @maj f @min g @maj a a g @maj a a b
+end
+song glued
+1: @maj o4 l8 [c d @min]2e [@maj]2f @min[g @maj[a]2]2b
+end

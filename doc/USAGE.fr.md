@@ -589,7 +589,10 @@ PICO-8 et TIC-80 ont besoin de flottants et sont refusés avec `--int`.
 `0x7FFFFFFF` contiennent les chaînes, tables, fonctions, `nil` et
 booléens : un nombre dans cette plage ne se relit pas comme un nombre. Un
 littéral dans cette plage donne un avertissement ; l'arithmétique boucle
-sur 32 bits comme `IADD`/`IMUL` et peut aussi y tomber. `math.huge` vaut
+sur 32 bits comme `IADD`/`IMUL` et peut aussi y tomber. Le cas habituel est
+une couleur : un alpha de 127 exactement donne `0x7Fxxxxxx`. `rgba()`
+remplace cet alpha par 126 en mode entier ; un programme qui compose ses
+couleurs lui-même (`a << 24 | ...`) doit faire de même. `math.huge` vaut
 `math.maxinteger`. Les littéraux sont pris modulo 2^32 : `0xFFFFFFFF` vaut
 -1, `0x80000000` vaut `math.mininteger`.
 

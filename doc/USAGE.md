@@ -551,7 +551,10 @@ need float numbers and are refused with `--int`.
 `0x7FFFFFFF` hold strings, tables, functions, `nil` and booleans, so a
 number there does not read back as a number. A literal in that range gets
 a warning; arithmetic wraps on 32 bits like the CPU's `IADD`/`IMUL` and can
-land there too. `math.huge` is `math.maxinteger`. Literals are taken
+land there too. A color is the usual case: an alpha of exactly 127 gives
+`0x7Fxxxxxx`. `rgba()` turns that alpha into 126 in integer mode; a program
+that packs colors itself (`a << 24 | ...`) has to do the same.
+`math.huge` is `math.maxinteger`. Literals are taken
 modulo 2^32: `0xFFFFFFFF` is -1, `0x80000000` is `math.mininteger`.
 
 **Where floats come from.** A value is a float when the program says so:

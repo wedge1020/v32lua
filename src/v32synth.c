@@ -287,11 +287,26 @@ static void buf_add (Buf *b, const char *s, size_t n)
     b->s[b->n] = '\0';
 }
 
+// Adds one character that stands right after a bracket (or a repeat count) in the
+// source. The text before it may end in an instrument, "@maj" or "@2": the
+// bracket ended that name, so keep it ended, or "[@maj c]2 d" and "[c @maj]2"
+// would ask for an instrument "@majd" or "@majc".
+static void buf_add_after_bracket (Buf *b, const char *s)
+{
+    if (isalnum ((unsigned char) *s) || *s == '_') {
+        size_t k = b->n;
+        while (k > 0 && (isalnum ((unsigned char) b->s[k - 1]) || b->s[k - 1] == '_')) k--;
+        if (k > 0 && k < b->n && b->s[k - 1] == '@') buf_add (b, " ", 1);
+    }
+    buf_add (b, s, 1);
+}
+
 // Expands [ ... ]N repeats (nested) into plain text.
 static bool expand_repeats (Ctx *c, const char *s, size_t len, Buf *out, int depth)
 {
     if (depth > 16) { fail (c, "repeats nested too deep"); return false; }
     size_t i = 0;
+    bool   bracket = depth > 0;          // the next character follows a bracket
     while (i < len) {
         if (s[i] == '[') {
             int lvl = 1;
@@ -308,10 +323,12 @@ static bool expand_repeats (Ctx *c, const char *s, size_t len, Buf *out, int dep
             for (int t = 0; t < times; t++)
                 if (!expand_repeats (c, s + inner0, inner1 - inner0, out, depth + 1)) return false;
             i = j;
+            bracket = true;
         } else if (s[i] == ']') {
             fail (c, "']' without its '['"); return false;
         } else {
-            buf_add (out, s + i, 1);
+            if (bracket) buf_add_after_bracket (out, s + i); else buf_add (out, s + i, 1);
+            bracket = false;
             i++;
         }
     }

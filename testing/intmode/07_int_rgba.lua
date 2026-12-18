@@ -12,6 +12,10 @@ function main()
     number_three  = c3(10, 20, 30) == c(10, 20, 30, 255) and 1 or 0
     local k = 5
     number_expr   = c(k, k + 1, k + 2, k + 3)
+    -- 0x7Fxxxxxx is not a number in integer mode: alpha 127 becomes 126
+    number_a127   = c(1, 2, 3, 127) + 1
+    number_a127k  = rgba(1, 2, 3, 127) + 1
+    number_a128   = c(1, 2, 3, 128)
 end
 --[[
 === EXPECTED OUTPUT ===
@@ -22,4 +26,7 @@ number_big: -931070208
 number_float: -16777116
 number_three: 1
 number_expr: 134678021
+number_a127: 2114126338
+number_a127k: 2114126338
+number_a128: -2147286527
 ]]
