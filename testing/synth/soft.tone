@@ -1,0 +1,13 @@
+# the soft waves: each is an instrument of its own
+tempo 120
+instrument a wave=epiano
+instrument b wave=organ
+instrument c wave=strings
+instrument d wave=reed
+instrument e wave=flute
+instrument f wave=brass
+instrument g wave=marimba
+instrument h wave=choir
+song all
+1: @a c @b c @c c @d c @e c @f c @g c @h c
+end

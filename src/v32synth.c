@@ -22,7 +22,8 @@
 // Wavetables
 // ---------------------------------------------------------------------------
 static const char *const k_wave_names[V32S_WAVES] = {
-    "sine", "triangle", "nestri", "saw", "square", "pulse25", "pulse12", "noise", "pnoise"
+    "sine", "triangle", "nestri", "saw", "square", "pulse25", "pulse12", "noise", "pnoise",
+    "epiano", "organ", "strings", "reed", "flute", "brass", "marimba", "choir"
 };
 
 const char *v32s_wave_name (int w) { return (w >= 0 && w < V32S_WAVES) ? k_wave_names[w] : "?"; }
@@ -46,6 +47,31 @@ int v32s_wave_pitch_period (int w)
     return v32s_wave_period (w);
 }
 
+// The soft waves are sums of sines: the strength of harmonics 1 to 14, the loudest
+// point scaled to 1. The phases are spread a little so that the sum has no spike.
+#define SOFT_HARMONICS 14
+static const float k_soft[V32S_WAVES - V32S_EPIANO][SOFT_HARMONICS] = {
+    /* epiano  */ { 1, .34f, .06f, .16f, .03f, 0, .05f },
+    /* organ   */ { 1, .70f, .45f, .35f, 0, .18f, 0, .14f },
+    /* strings */ { 1, .55f, .40f, .28f, .20f, .15f, .11f, .08f, .06f, .045f, .035f, .025f },
+    /* reed    */ { 1, .06f, .48f, .05f, .26f, .04f, .13f, .02f, .06f },
+    /* flute   */ { 1, .22f, .09f, .03f },
+    /* brass   */ { 1, .80f, .62f, .46f, .30f, .19f, .12f, .07f, .04f, .02f },
+    /* marimba */ { 1, 0, 0, .30f, 0, 0, 0, 0, 0, .07f },
+    /* choir   */ { 1, .62f, .50f, .16f, .07f, .10f, .05f }
+};
+static void wave_fill_soft (const float *h, float *t, int n)
+{
+    float top = 0;
+    for (int i = 0; i < n; i++) {
+        double v = 0;
+        for (int k = 0; k < SOFT_HARMONICS; k++) v += h[k] * sin (2 * M_PI * (k + 1) * i / n + 0.7 * k * k);
+        t[i] = (float) v;
+        if (fabs (v) > top) top = (float) fabs (v);
+    }
+    for (int i = 0; i < n; i++) t[i] /= top;
+}
+
 // One wavetable as values in -1..1.
 static void wave_fill (int w, float *t)
 {
@@ -61,6 +87,7 @@ static void wave_fill (int w, float *t)
         }
         return;
     }
+    if (w >= V32S_EPIANO) { wave_fill_soft (k_soft[w - V32S_EPIANO], t, n); return; }
     for (int i = 0; i < n; i++) {
         double p = (double) i / n;                  // phase 0..1
         double v = 0;
@@ -220,7 +247,7 @@ static void parse_instrument (Ctx *c, V32SDoc *doc, char *rest)
             for (int i = 0; i < V32S_WAVES; i++) if (strcmp (v, k_wave_names[i]) == 0) w = i;
             if (strcmp (v, "pulse75") == 0) w = V32S_PULSE25;    // sounds the same
             if (strcmp (v, "pulse50") == 0) w = V32S_SQUARE;
-            if (w < 0) { fail (c, "unknown wave '%s' (sine triangle nestri saw square pulse25 pulse12 noise pnoise)", v); return; }
+            if (w < 0) { fail (c, "unknown wave '%s' (sine triangle nestri saw square pulse25 pulse12 noise pnoise epiano organ strings reed flute brass marimba choir)", v); return; }
             in->wave = w;
         } else if (strcmp (k, "vol") == 0) {
             if (floats (v, f, 1) != 1 || f[0] < 0 || f[0] > 1) { fail (c, "vol= takes 0..1"); return; }

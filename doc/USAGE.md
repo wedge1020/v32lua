@@ -566,6 +566,8 @@ modulo 2^32: `0xFFFFFFFF` is -1, `0x80000000` is `math.mininteger`.
 - reading a float port: `ioports.gpu.scaleX`, `scaleY`, `angle`,
   `ioports.spu.volume`, `chanvolume`, `chanspeed`;
 - arithmetic or a comparison with a float operand (`n * 0.5`);
+- `cond and x or y` when both `x` and `y` are numbers the compiler can see (literals, arithmetic, floats) and
+  one of them is a float (`big and n * 0.5 or 1`);
 - a local that is given a float (`local speed = 1.5`), and a numeric `for`
   whose start, limit or step is a float.
 

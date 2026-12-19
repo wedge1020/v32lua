@@ -590,6 +590,8 @@ módulo 2^32: `0xFFFFFFFF` es -1, `0x80000000` es `math.mininteger`.
 - leer un puerto float: `ioports.gpu.scaleX`, `scaleY`, `angle`,
   `ioports.spu.volume`, `chanvolume`, `chanspeed`;
 - aritmética o una comparación con un operando float (`n * 0.5`);
+- `cond and x or y` cuando `x` e `y` son números que el compilador reconoce (literales, aritmética, floats)
+  y uno de ellos es un float (`big and n * 0.5 or 1`);
 - un local que recibe un float (`local speed = 1.5`), y un `for` numérico
   cuyo inicio, límite o paso es float.
 

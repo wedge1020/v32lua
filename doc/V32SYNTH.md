@@ -188,7 +188,7 @@ quarter note lasts `3600 / N` frames.
 
 | Key | Value | Default |
 |---|---|---|
-| `wave=` | `sine` `triangle` `nestri` `saw` `square` `pulse25` `pulse12` `noise` `pnoise` (`pulse75` = `pulse25`, `pulse50` = `square`) | `square` |
+| `wave=` | `sine` `triangle` `nestri` `saw` `square` `pulse25` `pulse12` `noise` `pnoise` `epiano` `organ` `strings` `reed` `flute` `brass` `marimba` `choir` (`pulse75` = `pulse25`, `pulse50` = `square`) | `square` |
 | `vol=` | 0 to 1 | 0.5 |
 | `adsr=` or `env=` | attack, decay (frames), sustain (0 to 1), release (frames) | `0,0,1,4` |
 | `vibrato=` or `vib=` | depth (semitones), rate (Hz)[, delay (frames)] | none |
@@ -258,6 +258,9 @@ LoopEnd = P. Tonal waves: P = 256. `noise`: P = 4096 (a 15-bit LFSR, tap bit
 1; the pitch of a noise note is scaled so that `c8` is a hiss and `c3` a
 rumble). `pnoise`: P = 93 (tap bit 6). Peak amplitude 8000, so eight full
 voices plus four effects at volume 1 fit in 16 bits in the usual case.
+
+`epiano`, `organ`, `strings`, `reed`, `flute`, `brass`, `marimba` and `choir` are soft waves: a fixed mix of up to 14
+harmonics, 257 samples like the other tonal waves. They have no hard edges, so they stay mellow where `saw` and the pulses buzz.
 
 ### Pitch
 

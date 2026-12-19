@@ -15,6 +15,7 @@
 //   * a literal with a point or an exponent: 1.5, 2.0, 1e3
 //   * float(x), asfloat(i), and the float functions of math (sin, sqrt, ...)
 //   * an arithmetic operator with a float operand (the other is converted)
+//   * `cond and x or y` with two numbers, one of them a float
 //   * a local declared with a float value (`local x = 0.0`), and a numeric
 //     for whose start, limit or step is a float
 // generate_asm() of any expression gives its INTEGER value (a float is
@@ -223,10 +224,66 @@ static bool is_float_port (ASTNode *e)
     return false;
 }
 
+// Surely a number, so never nil, false or a string (and so always true in a condition)
+static bool surely_number (ASTNode *e)
+{
+    if (e == NULL) return false;
+    switch (e->type) {
+        case NODE_NUMBER:
+        case NODE_ADD: case NODE_SUB: case NODE_MUL: case NODE_DIV:
+        case NODE_MOD: case NODE_FLOORDIV: case NODE_POW:
+        case NODE_BAND: case NODE_BOR: case NODE_BXOR:
+            return true;
+        case NODE_UNARY:
+            return e->as.unary.operator == OP_UNM;
+        default:
+            return expr_is_float (e);
+    }
+}
+
+// `cond and x or y` with two numbers: Lua's way to write cond ? x : y, and the
+// chain `c1 and x or c2 and y or z`, which parses as ((c1 and x) or (c2 and y)) or z.
+// A float anywhere in it makes the choice a float, as in any other operator;
+// without this the choice was cut to an integer (`big and n * 0.5 or 1.0`).
+static bool choice_arms (ASTNode *e, bool *has_float)     // c and x, or several of them joined by or
+{
+    if (e == NULL) return false;
+    if (e->type == NODE_OR)
+        return choice_arms (e->as.binary.left, has_float) && choice_arms (e->as.binary.right, has_float);
+    if (e->type != NODE_AND || !surely_number (e->as.binary.right)) return false;
+    if (expr_is_float (e->as.binary.right)) *has_float = true;
+    return true;
+}
+
+static bool is_float_choice (ASTNode *e)
+{
+    bool has_float = false;
+    if (e->type != NODE_OR || !choice_arms (e->as.binary.left, &has_float)) return false;
+    return surely_number (e->as.binary.right) && (has_float || expr_is_float (e->as.binary.right));
+}
+
+static void gen_choice_arms (ASTNode *e, int reg, const char *done)
+{
+    if (e->type == NODE_OR) {
+        gen_choice_arms (e->as.binary.left,  reg, done);
+        gen_choice_arms (e->as.binary.right, reg, done);
+        return;
+    }
+    char next[128];
+    snprintf (next, sizeof next, "__%s_choice_next_%d", get_current_function_name (), get_next_label ());
+    generate_cond_jump (e->as.binary.left, false, next);
+    intmode_gen_float (e->as.binary.right, reg);
+    ensure_in_register (reg);
+    emit_asm ("JMP %s\n", done);
+    emit_asm ("%s:\n", next);
+}
+
 bool expr_is_float (ASTNode *e)
 {
     if (!g_int_mode || e == NULL) return false;
     switch (e->type) {
+        case NODE_OR:
+            return is_float_choice (e);
         case NODE_NUMBER:
             return e->as.number.is_float;
         case NODE_ADD: case NODE_SUB: case NODE_MUL: case NODE_DIV:
@@ -425,6 +482,17 @@ void intmode_gen_float (ASTNode *e, int reg)
         case NODE_FUNCTION_CALL:
             if (call_is_float (e)) { emit_float_call (e, reg); return; }
             break;
+        case NODE_OR: {
+            if (!is_float_choice (e)) break;
+            char done[128];
+            snprintf (done, sizeof done, "__%s_choice_end_%d", get_current_function_name (), get_next_label ());
+            ensure_in_register (reg);
+            gen_choice_arms (e->as.binary.left, reg, done);
+            intmode_gen_float (e->as.binary.right, reg);
+            ensure_in_register (reg);
+            emit_asm ("%s:\n", done);
+            return;
+        }
         case NODE_TABLE_GET:
             if (is_math_const (e, "pi") || is_math_const (e, "e")) {
                 runtime_req.needs_math = true;

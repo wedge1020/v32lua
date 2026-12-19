@@ -28,7 +28,11 @@
 // Waveforms. The order is the ROM order of the wave table (doc/V32SYNTH.md).
 typedef enum {
     V32S_SINE, V32S_TRIANGLE, V32S_NESTRI, V32S_SAW, V32S_SQUARE,
-    V32S_PULSE25, V32S_PULSE12, V32S_NOISE, V32S_PNOISE, V32S_WAVES
+    V32S_PULSE25, V32S_PULSE12, V32S_NOISE, V32S_PNOISE,
+    // Soft waves: a few harmonics each, so nothing above the note's 14th.
+    // New waves go at the end: the numbers are in no file, but keep the order.
+    V32S_EPIANO, V32S_ORGAN, V32S_STRINGS, V32S_REED, V32S_FLUTE, V32S_BRASS, V32S_MARIMBA, V32S_CHOIR,
+    V32S_WAVES
 } V32SWave;
 
 typedef struct {

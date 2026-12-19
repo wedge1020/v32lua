@@ -606,6 +606,8 @@ programme le dit :
 - la lecture d'un port flottant : `ioports.gpu.scaleX`, `scaleY`, `angle`,
   `ioports.spu.volume`, `chanvolume`, `chanspeed` ;
 - un calcul ou une comparaison avec un opérande flottant (`n * 0.5`) ;
+- `cond and x or y` quand `x` et `y` sont des nombres que le compilateur reconnaît (littéraux, calculs, flottants)
+  et que l'un d'eux est un flottant (`big and n * 0.5 or 1`) ;
 - une locale qui reçoit un flottant (`local speed = 1.5`), et un `for`
   numérique dont le début, la limite ou le pas est flottant.
 
