@@ -158,9 +158,9 @@ compilan tal cual `src/parser.c`, `inc/parser.h` y `src/lexer.c`, ya
 generados, así que una compilación normal solo necesita un compilador de
 C y CMake 3.13+. En **Windows**, compila con MinGW-w64 de 64 bits (por
 ejemplo desde una terminal MINGW64 de MSYS2, `cmake -S . -B build -G
-"MSYS Makefiles"`); MSVC no está soportado. `cpack --config
-build/CPackConfig.cmake` genera un `.tar.gz` (más `.deb` / `.rpm` donde
-haya `dpkg-deb` / `rpmbuild`), o un `.zip` en Windows.
+"MSYS Makefiles"`); MSVC no está soportado.
+`cpack --config build/CPackConfig.cmake` genera un `.tar.gz` (más `.deb` /
+`.rpm` donde haya `dpkg-deb` / `rpmbuild`), o un `.zip` en Windows.
 
 <a id="instalacion"></a>
 **Instalación**
@@ -250,6 +250,11 @@ continúa, y el cartucho normal se genera de todos modos. Sin `v32opt`, la
 compilación optimizada se omite con un aviso; desactívala a la fuerza con
 `make HAVE_OPTIMIZER=`, o cambia las opciones con
 `make OPTIMIZER="v32opt -O2"`.
+
+`demos/api_spu` guarda su música como `music.mp3`; `make` la convierte con
+`ffmpeg` a `music.wav` (48 kHz, estéreo de 16 bits) antes de `wav2vircon`, y
+`make clean` elimina el WAV, así que las fuentes ocupan 3 MB en lugar de
+27 MB. `ffmpeg` solo hace falta para esa demo.
 
 **Tu Primer Cartucho**
 
@@ -622,7 +627,9 @@ directorio del archivo fuente, o su directorio padre cuando el fuente está en
 hace que `<binary>` sea la ruta del `.vbin` relativa a él (`obj/game.vbin`).
 Las rutas de las pistas pasan a ser relativas al XML (`src/textures/ship.vtex`)
 y los recursos generados por el compilador también se nombran relativos al
-directorio del XML.
+directorio del XML. (Con `src/game.lua` y `-o game.asm`, o con un fuente
+fuera de una carpeta llamada `src`, el XML va en el directorio del fuente,
+como antes.)
 
 Junto a cada XML se escribe un gemelo para la compilación optimizada
 (`obj/gameOpt.xml`, idéntico salvo por `<binary path="gameOpt.vbin" />` y

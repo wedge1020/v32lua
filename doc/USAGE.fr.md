@@ -295,7 +295,8 @@ avec `packrom` vers `bin/game.v32`. Chaque commande est suivie de `|| abort_buil
   (par défaut `-O3` ; `-L lua` est toujours ajouté) et `NO_OPT` (n'importe
   quelle valeur) la saute : `V32OPT_FLAGS=-Os ./Make.sh`, `NO_OPT=1 ./Make.sh`
   (`set NO_OPT=1` avant `Make.bat`). Une compilation optimisée sautée ou
-  échouée supprime aussi le `bin/gameOpt.v32` d'une compilation antérieure.
+  échouée supprime aussi le `bin/gameOpt.v32` d'une compilation antérieure :
+  le jumeau de `bin/` est donc toujours celui de cette compilation.
 * **Où ils vont.** À côté du fichier source, ou dans son parent quand la
   source est dans un dossier nommé `src` et la sortie dans un dossier voisin
   (`src/game.lua` avec `-o obj/game.asm` les place dans le dossier du
@@ -365,8 +366,8 @@ une liste libre (`__mfree`) et les allocations suivantes de tout type
 (chaînes, tables, closures) le réutilisent, premier ajustement par classe de
 taille ; `tostring(nombre)` rend aussi la fin inutilisée de son tampon de
 texte, et ne garde donc qu'environ 5 mots au lieu de 48. Une table qui grandit
-élément par élément jusqu'à 64 coûte environ 75 mots de tas au lieu d'environ
-128. Le coût est de 23 mots de RAM et 2 instructions par allocation tant que
+élément par élément jusqu'à 64 coûte environ 75 mots de tas au lieu
+d'environ 128. Le coût est de 23 mots de RAM et 2 instructions par allocation tant que
 rien n'a été libéré. Les tables, chaînes et closures mortes ne sont toujours
 pas libérées, et `stat(0)` en mode PICO-8 indique toujours le sommet du tas :
 les mots réutilisables y comptent comme utilisés. Les alternatives facultatives sont

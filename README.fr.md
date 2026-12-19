@@ -250,6 +250,11 @@ optimisée est sautée avec un message ; désactivez-la de force avec
 `make HAVE_OPTIMIZER=`, ou changez les options avec
 `make OPTIMIZER="v32opt -O2"`.
 
+`demos/api_spu` conserve sa musique sous forme de `music.mp3` ; `make` la
+convertit avec `ffmpeg` en `music.wav` (48 kHz, stéréo 16 bits) avant
+`wav2vircon`, et `make clean` supprime le WAV : les sources pèsent ainsi
+3 Mo au lieu de 27 Mo. `ffmpeg` n'est nécessaire que pour cette démo.
+
 **Votre Première Cartouche**
 
 ```lua
@@ -629,7 +634,9 @@ la sortie dans un dossier voisin comme `obj/` (avec
 `obj/`), et fait de `<binary>` le chemin du `.vbin` relatif à celui-ci
 (`obj/game.vbin`). Les chemins des indications deviennent relatifs au XML
 (`src/textures/ship.vtex`) et les ressources générées par le compilateur sont
-elles aussi nommées par rapport au répertoire du XML.
+elles aussi nommées par rapport au répertoire du XML. (Avec `src/game.lua`
+et `-o game.asm`, ou une source hors d'un dossier nommé `src`, le XML va dans
+le répertoire de la source, comme avant.)
 
 À côté de chaque XML, un jumeau pour la compilation optimisée est écrit
 (`obj/gameOpt.xml`, identique sauf `<binary path="gameOpt.vbin" />` et son

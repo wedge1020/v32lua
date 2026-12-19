@@ -288,7 +288,8 @@ las opciones que diste, ensamblan (`assemble`), convierten cada `--#texture` / `
   (por defecto `-O3`; `-L lua` se añade siempre) y `NO_OPT` (cualquier
   valor) la omite: `V32OPT_FLAGS=-Os ./Make.sh`, `NO_OPT=1 ./Make.sh`
   (`set NO_OPT=1` antes de `Make.bat`). Una compilación optimizada omitida
-  o fallida también borra el `bin/gameOpt.v32` de una compilación anterior.
+  o fallida también borra el `bin/gameOpt.v32` de una compilación anterior,
+  así que el gemelo de `bin/` siempre es el de esta compilación.
 * **Dónde van.** Junto al archivo fuente, o en su directorio padre cuando el
   fuente está en una carpeta llamada `src` y la salida en una carpeta
   hermana (`src/game.lua` con `-o obj/game.asm` los pone en la carpeta del

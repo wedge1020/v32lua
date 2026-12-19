@@ -1948,7 +1948,7 @@ conteo de pares y claves/valores basura.
 
 ```
 0x30000000  +-------------------------------------+  posición -24
-            |  título: 20 caracteres               |
+            |  título/id: 20 palabras              |
             |  (memcard.title() escribe aquí)      |  posición -5
             +-------------------------------------+
             |  reservado (3 palabras, sin usar)    |  posición -4 .. -2
@@ -1966,9 +1966,7 @@ conteo de pares y claves/valores basura.
 bloque de título/metadatos — alcanzable, pero solo yendo negativo a
 propósito. Nótese que la región de metadatos (4 palabras, posiciones
 -4..-1) está separada del bloque de título (20 palabras, posiciones
--24..-5) — anteriormente los metadatos se extraían de las *últimas 4
-palabras del propio título*, limitando el título utilizable a 16
-caracteres; los 20 completos están disponibles ahora.
+-24..-5).
 
 | Constante | Valor | Significado |
 |---|---|---|

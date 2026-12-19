@@ -1985,7 +1985,7 @@ paires et des clés/valeurs aléatoires.
 
 ```
 0x30000000  +-------------------------------------+  position -24
-            |  titre : 20 caractères               |
+            |  titre/id : 20 mots                  |
             |  (memcard.title() écrit ici)         |  position -5
             +-------------------------------------+
             |  réservé (3 mots, inutilisés)        |  position -4 .. -2
@@ -2002,10 +2002,7 @@ paires et des clés/valeurs aléatoires.
 (`0x30000018`). Les positions négatives remontent vers le bloc
 titre/métadonnées — atteignable, mais seulement en allant délibérément au
 négatif. Notez que la région de métadonnées (4 mots, positions -4..-1)
-est séparée du bloc titre (20 mots, positions -24..-5) — auparavant, les
-métadonnées étaient prélevées sur les *4 derniers mots du titre
-lui-même*, plafonnant le titre utilisable à 16 caractères ; les 20 mots
-complets sont disponibles maintenant.
+est séparée du bloc titre (20 mots, positions -24..-5).
 
 | Constante | Valeur | Signification |
 |---|---|---|
