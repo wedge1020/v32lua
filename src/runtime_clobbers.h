@@ -258,6 +258,7 @@ static const struct { const char *label; const char *regs; } runtime_clobbers[] 
     { "__v32synth_start_tracks", "R1,R3-R4,R6-R7" },
     { "__v32synth_stop", "R0" },
     { "__v32synth_voice", "R3-R10" },
+    { "__v32synth_voicevolume", "R0" },
     { "__v32synth_volume", "R0" },
     { "__v32synth_volume_level", "R1-R2" },
     { "__v32synth_volume_music", "R0" },

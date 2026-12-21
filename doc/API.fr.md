@@ -122,7 +122,7 @@ nom (`spr`, `rgba`, `color`, …) remplace l'intrinsèque.
 | `sfx.play(snd [, ch [, vol [, speed]]])` | canal | Joue un effet sur le prochain des canaux 1–15. |
 | `sfx.stop([ch])`, `sfx.volume(vol [, ch])` | nil | Arrête les effets (canaux 1–15), règle le volume. |
 | `synth.play(BANK.song)`, `synth.sfx(BANK.sfx)` | nil | V32SYNTH (`--#tone`) : joue un morceau ou un effet écrits en notes dans un fichier `.tone`. [Détails](#synthétiseur-de-sons--synth) |
-| `synth.note(voice, BANK.inst, note [, frames [, vol]])`, `synth.stop([cue])`, `synth.volume(v [, "music" \| "sfx"])`, `synth.playing([cue])` | nil / booléen | Une note sur une voix du synthétiseur, arrêt, volume 0–15 (général, ou des voix de musique ou d'effets), joue-t-il. |
+| `synth.note(voice, BANK.inst, note [, frames [, vol]])`, `synth.stop([cue])`, `synth.volume(v [, "music" \| "sfx"])`, `synth.voicevolume(voice, v)`, `synth.playing([cue])` | nil / booléen | Une note sur une voix du synthétiseur, arrêt, volume 0–15 (général, ou des voix de musique ou d'effets), joue-t-il. |
 | `ioports.spu.cmd(mode)` (ou `.command`) | nil | Commande SPU brute sur le canal sélectionné. [Détails](#ioportsspucmd--léchappatoire-brute) |
 
 *Tilemaps, carte mémoire, système*
@@ -566,6 +566,7 @@ synth.sfx(CUE)                               lance un effet sur la prochaine voi
 synth.stop([CUE])                            arrête ce morceau ou cet effet, ou tout ce que joue le synthé
 synth.note(VOICE, INST, NOTE [, FRAMES [, VOL]])
 synth.volume(V [, GROUPE])                   volume 0..15 (15 par défaut) : général, ou de GROUPE, "music" ou "sfx"
+synth.voicevolume(VOICE, V)                  volume 0..15 d'une voix, 1..12
 synth.playing([CUE])                         -> booléen (sans CUE : n'importe quel morceau)
 ```
 

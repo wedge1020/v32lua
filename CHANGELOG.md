@@ -1,5 +1,8 @@
 # Changelog
 
+## 20261221-dev
+- **V32SYNTH: a volume for each voice, `synth.voicevolume(VOICE, LEVEL)`.** `VOICE` is 1..12 and `LEVEL` 0..15 (15 at the start); it multiplies with the master and group volumes, and it stays when the voice starts another note. A voice out of range or a nil changes nothing. The other v32 players already had it. Cost: 2 instructions per sounding voice. Test: `testing/synth/07_synth_voice_volume.lua`.
+
 ## 20261219-dev
 - **V32SYNTH: eight soft waves.** `wave=epiano`, `organ`, `strings`, `reed`, `flute`, `brass`, `marimba` and `choir`: sums of up to 14 harmonics, 257 samples like the other tonal waves, mellow where `saw` and the pulses buzz. They follow the old waves in the list, so every existing `.tone` file gives the same data. `src/v32synth.c`, `inc/v32synth.h` (shared: v32as, v32cc, v32c++, V32BASIC and MEDIAtoVIRCON have both files as of 20261219-dev; V32BASIC also needed a longer array). Test: `testing/synth/06_synth_soft_waves.lua`.
 - **Fix (integer mode): `cond and x or y` keeps the fraction.** A choice between numbers with a float among them (`big and n * 0.5 or 1.0`, also chained: `a and x or b and y or z`) was cut to an integer before it reached a float local, a float port or a float operator. It is a float expression now, if every side is surely a number (a literal, arithmetic, a float); `c and 0.5 or t.x` still follows Lua's rules and is an integer. `src/intmode.c`, `doc/USAGE.md` section 8 (en/es/fr). Test: `testing/intmode/09_int_float_choice.lua`.

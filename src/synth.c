@@ -238,6 +238,7 @@ static const struct { const char *name; int nargs; const char *routine; } synth_
     { "stop",    1, "__v32synth_stop" },
     { "note",    5, "__v32synth_note" },
     { "volume",  1, "__v32synth_volume" },
+    { "voicevolume", 2, "__v32synth_voicevolume" },
     { "playing", 1, "__v32synth_playing" },
     { NULL, 0, NULL }
 };
@@ -281,6 +282,6 @@ bool emit_synth_intrinsic (ASTNode *node, int dest_reg, const char *func_name)
         return emit_runtime_call_intrinsic (node, dest_reg, synth_calls[i].nargs, synth_calls[i].routine);
     }
     compiler_error (ERR_SEMANTIC, node->line_number, "unknown function synth.%s (synth.play, sfx, stop, "
-                    "note, volume, playing)", fn);
+                    "note, volume, voicevolume, playing)", fn);
     return false;
 }

@@ -22,7 +22,7 @@ sample, from every tool.
 | | |
 |---|---|
 | Hint | `--#tone NAME "file.tone"` (v32lua) |
-| Lua API | `synth.play`, `synth.sfx`, `synth.stop`, `synth.note`, `synth.volume`, `synth.playing`; `NAME.song` names |
+| Lua API | `synth.play`, `synth.sfx`, `synth.stop`, `synth.note`, `synth.volume`, `synth.voicevolume`, `synth.playing`; `NAME.song` names |
 | Tools | `v32tone` (check, render to WAV, bake to VSND, MIDI to `.tone`); MEDIAtoVIRCON (MIDI to `.tone`, `.tone` to WAV or VSND) |
 | Cost | about 550 CPU cycles a frame for a 7-voice song (0.2% of a frame); a 15 s song is about 26 KB of cartridge instead of 2.7 MB recorded |
 | Channels | SPU channels 4..15 (8 music voices, 4 effect voices); 0..3 stay with `music.*` / `sfx.*` |
@@ -273,7 +273,8 @@ slide adds its rate every frame; the arpeggio steps every `arpspeed` frames.
 
 Linear ADSR in frames: attack from 0 to 1, decay to the sustain level,
 sustain until the note's gate ends, release to 0. Channel volume = level x
-instrument volume x note volume (`v`/15) x master volume x group volume,
+instrument volume x note volume (`v`/15) x master volume x group volume x
+voice volume (`synth.voicevolume`),
 multiplied in that order and written every frame. A note-on is STOP, ASSIGN sound, set volume and speed, PLAY (a sound
 can only be assigned to a stopped channel, and PLAY takes the loop flag from
 the sound, which the init sets on every wave).
@@ -343,6 +344,8 @@ synth.note(VOICE, INST, NOTE [, FRAMES [, VOL]])
 synth.volume(V [, GROUP])
                          volume 0..15 (default 15). GROUP "music" (voices 1..8) or
                          "sfx" (voices 9..12); without it, the master volume
+synth.voicevolume(VOICE, V)
+                         volume 0..15 (default 15) of one voice, 1..12
 synth.playing([CUE])     true while that cue (or any music) plays
 ```
 

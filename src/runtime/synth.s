@@ -37,7 +37,7 @@
 ;;   12 frames since the note-on  13 slide so far (float, semitones)
 ;;   14 SPU channel  15 owner (cue + 1; 0: synth.note)
 ;;   16 address of its group's volume (V32SYNTH_MUSICVOL or V32SYNTH_SFXVOL)
-;;   17-19 spare
+;;   17 volume of the voice (float 0..1, synth.voicevolume)  18-19 spare
 ;; Instrument words: 0 sound  1 volume (f)  2 attack  3 decay  4 sustain (f)
 ;;   5 release  6 vibrato depth (f, semitones)  7 vibrato rate (f, rad/frame)
 ;;   8 vibrato delay  9 slide (f, semitones/frame)  10 fixed note (-1: none)
@@ -93,6 +93,9 @@ __v32synth_init_chan:
     MOV   R3, R2
     IGE   R3, V32SYNTH_NMUSIC           ; 0 music, 1 sfx
     IADD  R3, V32SYNTH_MUSICVOL         ; (V32SYNTH_SFXVOL is the next word)
+    MOV   [R4], R3
+    IADD  R4, 1                         ; word 17: the voice's own volume
+    MOV   R3, 1.0
     MOV   [R4], R3
     IADD  R2, 1
     MOV   R3, R2
@@ -410,7 +413,7 @@ __v32synth_voice_pitch:
     POW   R7, R6
     MOV   R8, [R4+18]
     FMUL  R7, R8
-    ;; volume = level * instrument volume * event volume * master * group
+    ;; volume = level * instrument volume * event volume * master * group * voice
     ;; (in this order, as in every player: the same float from all of them)
     MOV   R8, [R1+10]
     MOV   R9, [R4+1]
@@ -421,6 +424,8 @@ __v32synth_voice_pitch:
     FMUL  R8, R9
     MOV   R9, [R1+16]                   ; V32SYNTH_MUSICVOL or V32SYNTH_SFXVOL
     MOV   R9, [R9]
+    FMUL  R8, R9
+    MOV   R9, [R1+17]
     FMUL  R8, R9
     MOV   R9, [R1+14]
     OUT   SPU_SelectedChannel, R9
@@ -795,6 +800,48 @@ __v32synth_volume_sfx:
     MOV   [V32SYNTH_SFXVOL], R1
 __v32synth_volume_sfx_done:
     MOV   R0, BOXED_NIL
+    POP   R2
+    POP   R1
+    MOV   SP, BP
+    POP   BP
+    RET
+
+;; ----------------------------------------------------------------------------
+;; synth.voicevolume(voice, level): the volume of one voice, 1..NSLOTS, 0..15
+;; (15 at the start); it multiplies with the master and group volumes. A voice
+;; out of range, or a nil, changes nothing. Returns nil.
+;; [BP+3] voice  [BP+2] level
+;; ----------------------------------------------------------------------------
+__v32synth_voicevolume:
+    PUSH  BP
+    MOV   BP, SP
+    PUSH  R1
+    PUSH  R2
+    PUSH  R3
+    PUSH  R4
+    MOV   R3, [BP+3]                    ; voice
+    MOV   R2, R3
+    IEQ   R2, BOXED_NIL
+    JT    R2, __v32synth_voicevolume_done
+    CFI   R3 ;#i
+    ISUB  R3, 1
+    MOV   R2, R3
+    ILT   R2, 0
+    JT    R2, __v32synth_voicevolume_done
+    MOV   R2, R3
+    ILT   R2, V32SYNTH_NSLOTS
+    JF    R2, __v32synth_voicevolume_done
+    MOV   R1, [BP+2]                    ; level
+    CALL  __v32synth_volume_level
+    JF    R2, __v32synth_voicevolume_done
+    IMUL  R3, 20
+    IADD  R3, V32SYNTH_SLOTS
+    IADD  R3, 17
+    MOV   [R3], R1
+__v32synth_voicevolume_done:
+    MOV   R0, BOXED_NIL
+    POP   R4
+    POP   R3
     POP   R2
     POP   R1
     MOV   SP, BP
