@@ -444,7 +444,12 @@ void  emit_asm (const char *format, ...) {
         // Apply auto-formatting: 4-space indent, 5-char left-aligned opcode width
         if (g_debug_mode && g_current_lua_line > 0 && g_current_lua_line != g_marked_line &&
             g_lua_filename != NULL) {
-            fprintf (out(), ";@src %s:%d\n", g_lua_filename, g_current_lua_line);
+            // with --#include the current line is one of the combined source: name the file it came from, and its line there
+            const char *src_file = g_lua_filename;
+            int         src_line = g_current_lua_line;
+            resolve_source_location (g_line_map, g_line_map_count, g_current_lua_line, g_lua_filename, &src_file, &src_line);
+            if (src_file != NULL && strncmp (src_file, "./", 2) == 0) src_file += 2;
+            fprintf (out(), ";@src %s:%d\n", src_file, src_line);
             g_marked_line = g_current_lua_line;
         }
         fprintf(out(), "    %-5s", opcode);

@@ -709,7 +709,9 @@ int  main (int  argc, char** argv)
         fclose(yyin);
         compiler_error(ERR_SYNTAX, -1, "Parsing failed due to syntax errors.");
     }
-    fclose(yyin);
+    // yyin stays open until the program ends: compiler_error() and compiler_warning() show the line of source they are
+    // about, also while the code is generated
+    rewind (yyin);
 
     // --- BIOS (-b) constraints ---
     // Same three as the Vircon32 toolchain's (packrom): a BIOS has exactly one

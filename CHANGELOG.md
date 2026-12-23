@@ -1,5 +1,9 @@
 # Changelog
 
+## 20261223-dev
+- **Fix (`-g`): with `--#include`, the debug map named the wrong lines.** The `;@src` markers and `FILE.debug` counted lines in the combined source and gave them all the main file's name, so in a debugger a breakpoint on `main.lua:31` stopped somewhere else, or in another function. They now name the file each line came from and its line there; a program without `--#include` gets the same map as before. Without `-g` the generated code is unchanged. `src/emit.c`, `src/generator.c`. Test: `tests/debug/src_markers.sh`.
+- **Fix: warnings and errors found while the code is generated used a file that was already closed.** The source was closed after parsing, but `compiler_warning()` and `compiler_error()` read it to show the line they are about (`rgba(): red component 0.5 ...`, `Undeclared function`, ...). glibc happened to survive that and left the line out; other C libraries may crash, and the WebAssembly build in v32emu's IDE did. The source stays open now, and those messages show their line like the others. The generated code is unchanged. `src/main.c`.
+
 ## 20261221-dev
 - **V32SYNTH: a volume for each voice, `synth.voicevolume(VOICE, LEVEL)`.** `VOICE` is 1..12 and `LEVEL` 0..15 (15 at the start); it multiplies with the master and group volumes, and it stays when the voice starts another note. A voice out of range or a nil changes nothing. The other v32 players already had it. Cost: 2 instructions per sounding voice. Test: `testing/synth/07_synth_voice_volume.lua`.
 

@@ -30,5 +30,14 @@ for label in __malloc __malloc_bump __strcat_alloc; do
 done
 # a runtime routine must not be followed by a marker of the user's file either
 awk '/^__malloc:/{r=1} r && /^;@src .*leak\.lua:/{print "FAIL: user line marker inside the runtime: " $0; bad=1} END{exit bad}' leak.asm >&2 || fail=1
+# with --#include (20261223-dev): each line under its own file and number, not its place in the combined source
+mkdir -p part
+printf -- '-- a comment\n\nfunction twice(n)\n    return n * 2\nend\n' > part/more.lua
+printf -- '--#include "part/more.lua"\nscore = 1\nfunction game_loop()\n    score = twice(score)\nend\n' > parts.lua
+"$bin" -g --no-build-scripts -o parts.asm parts.lua >parts.out 2>parts.err || { echo "FAIL: compile: $(head -c 300 parts.err)" >&2; exit 1; }
+for want in 'part/more.lua,4,twice' 'parts.lua,4,game_loop' 'parts.lua,2,__chunk'; do
+    grep -q ",$want\$" parts.asm.debug || { echo "FAIL: no $want in the debug map" >&2; cat parts.asm.debug >&2; fail=1; }
+done
+[ $(grep -c 'parts.lua,[6-9]' parts.asm.debug) -eq 0 ] || { echo "FAIL: lines past the end of parts.lua" >&2; fail=1; }
 [ $fail -eq 0 ] && echo "src_markers: ok"
 exit $fail
