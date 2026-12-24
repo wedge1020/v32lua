@@ -1652,8 +1652,50 @@ listo para entregarse a `spr()`.
 
 Este formato es deliberadamente lo bastante simple como para que la
 salida de **Export As... CSV** (por capa) de Tiled pueda usarse
-directamente sin ningún paso de conversión — no hay análisis de TMX/TSX
-en ninguna parte de este compilador.
+directamente sin ningún paso de conversión. También se puede nombrar un
+`.tmx` directamente, como se explica a continuación.
+
+**Mapas de Tiled (.tmx)**
+
+```lua
+--#tilemap LEVEL1 "level.tmx"           -- la primera capa de mosaicos
+--#tilemap WALLS  "level.tmx" "walls"   -- la capa llamada "walls"
+
+function main()
+    local skip = 0
+    while true do
+        tilemap.render(LEVEL1, 0, 0, LEVEL1_WIDTH, LEVEL1_HEIGHT, 0, 0,
+                       LEVEL1_TILE_WIDTH, LEVEL1_TILE_HEIGHT, skip)
+        system.wait()
+    end
+end
+```
+
+Cada pista es una capa. Los números son los de la herramienta estándar
+`tiled2vircon`: el id del mosaico menos el primer id del mapa (`firstgid`),
+fila por fila, la fila superior primero. **Un hueco vacío es 0, igual que el
+primer mosaico del tileset.** `tilemap.render()` dibuja el 0 como cualquier
+otro número (región 0) salvo que pases `0` como `skip_id`; para usarlo así,
+reserva el primer mosaico del tileset para "aquí no hay nada". (La exportación
+CSV de Tiled escribe -1 en los huecos, así que cambia `skip_id` al pasar de
+`.csv` a `.tmx`.) Las marcas de volteo y rotación se descartan, con un aviso.
+
+Los datos de la capa pueden estar en CSV, Base64 (sin comprimir, zlib o gzip)
+o XML, y también se encuentran las capas dentro de grupos. Un mapa infinito,
+un archivo dañado, o un archivo o capa que no existe (el mensaje lista las
+capas que hay) detienen la compilación. La ruta sigue la misma regla que la
+del `.csv`, y el archivo figura en los ficheros de dependencias de `-MD` /
+`-MF`.
+
+**Constantes de tamaño**
+
+Cada `--#tilemap NOMBRE` da al programa `NOMBRE_WIDTH` y `NOMBRE_HEIGHT` (el
+tamaño en mosaicos); un `.tmx` da además `NOMBRE_TILE_WIDTH` y
+`NOMBRE_TILE_HEIGHT` (el tamaño de un mosaico en píxeles; un `.csv` no lo
+dice, así que esas dos no se definen). Son globales con un número, puestas
+antes de ejecutar la primera sentencia. No les asignes valores; un nombre que
+tu programa asigne en el nivel superior, o declare como función, queda para el
+programa.
 
 **tilemap.get() / tilemap.set()**
 

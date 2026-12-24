@@ -318,6 +318,7 @@ set(V32LUA_CORE_SRC
     src/register.c
     src/table.c
     src/tilemap.c
+    src/tmx.c
     src/pico8_assets.c
     src/pico8_shorthand.c
     src/pico8_audio.c

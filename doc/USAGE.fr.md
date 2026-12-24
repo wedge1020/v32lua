@@ -98,7 +98,7 @@ haut du fichier.
 | `--#texture NOM "chemin/image.png"` | Ajoute une texture. `NOM` devient une globale contenant son numéro de texture (0, 1, 2, … dans l'ordre). |
 | `--#sound NOM "chemin/son.wav"` | Ajoute un son. `NOM` contient son numéro de son (0, 1, 2, …). |
 | `--#tone NOM "chemin/morceau.tone"` | Musique et effets sonores en notes (V32SYNTH) : `synth.play(NOM.song)`. Voir [V32SYNTH.md](V32SYNTH.md) et [API.fr.md](API.fr.md#synthétiseur-de-sons--synth). Le compilateur écrit un petit `.vsnd` par forme d'onde à côté de l'assembleur et l'ajoute au XML. |
-| `--#tilemap NOM "chemin/carte.csv"` | Intègre une carte de tuiles au programme (voir [API.fr.md](API.fr.md#tilemap--tilemap)). Le chemin est relatif au dossier du fichier source compilé, comme les chemins des textures et des sons (et non au répertoire courant). |
+| `--#tilemap NOM "chemin/carte.csv"` | Intègre une carte de tuiles au programme ; aussi `"chemin/carte.tmx" ["Calque"]`, un calque d'une carte Tiled (voir [API.fr.md](API.fr.md#tilemap--tilemap)). Le chemin est relatif au dossier du fichier source compilé, comme les chemins des textures et des sons (et non au répertoire courant). |
 | `--#include "fichier.lua"` | Insère ici un autre fichier source. |
 | `--#api "pico8"` / `"tic80"` / `"vircon32"` | Choisit l'API, avec les mêmes valeurs que `--api` (`native` et `v32` signifient aussi `vircon32`). |
 | `--#p8 "cart.p8"` | PICO-8 : utilise les sprites, les drapeaux et la carte d'un fichier `.p8`. |
@@ -315,8 +315,9 @@ avec `packrom` vers `bin/game.v32`. Chaque commande est suivie de `|| abort_buil
   `--xml-preserve-paths` et `-w` sont répétées dans la ligne `v32lua` du
   script ; `-g` ajoute aussi `assemble -g program`, et `-b` (compilation de BIOS)
   est répété lui aussi et ajoute `assemble -b` (avec les deux : `assemble -b -g program`).
-* **Les cartes Tiled** (`tiled2vircon`) ne sont pas couvertes ; utilisez
-  `--#tilemap` ou ajoutez ces lignes à votre copie.
+* **Les cartes Tiled** : un `.tmx` nommé par `--#tilemap` est lu par le
+  compilateur et ne demande aucune étape dans le script. `tiled2vircon`
+  (fichiers `.vmap`) n'est pas lancé ; ajoutez ces lignes à votre copie.
 
 `--no-build-scripts` désactive tout cela (la valeur par défaut peut aussi
 être changée dans `inc/config.h`, `V32LUA_DEFAULT_BUILD_SCRIPTS`). Les

@@ -1548,8 +1548,47 @@ required meaning, but the natural one (and the one `tilemap.render()`
 assumes) is a GPU region id, ready to hand to `spr()`.
 
 This format is deliberately plain enough that Tiled's **Export As... CSV**
-(per-layer) output can be used directly with no conversion step — no TMX/
-TSX parsing anywhere in this compiler.
+(per-layer) output can be used directly with no conversion step. A `.tmx`
+can also be named directly, as below.
+
+**Tiled maps (.tmx)**
+
+```lua
+--#tilemap LEVEL1 "level.tmx"           -- the map's first tile layer
+--#tilemap WALLS  "level.tmx" "walls"   -- the layer called "walls"
+
+function main()
+    local skip = 0
+    while true do
+        tilemap.render(LEVEL1, 0, 0, LEVEL1_WIDTH, LEVEL1_HEIGHT, 0, 0,
+                       LEVEL1_TILE_WIDTH, LEVEL1_TILE_HEIGHT, skip)
+        system.wait()
+    end
+end
+```
+
+One hint is one layer. The numbers are those of the stock `tiled2vircon`: the
+tile's id minus the map's first id (`firstgid`), row by row, top row first.
+**An empty place is 0, and so is the tileset's first tile.** `tilemap.render()`
+draws 0 like any other number (region 0) unless you pass `0` as `skip_id`; to
+use that, leave the first tile of the tileset for "nothing here". (A Tiled CSV
+export writes -1 for an empty place instead, so change `skip_id` when you move
+from `.csv` to `.tmx`.) Flip and rotation marks are dropped, with a warning.
+
+The layer data may be CSV, Base64 (plain, zlib or gzip) or XML, and layers
+inside groups are found too. An infinite map, a damaged file, or a missing
+file or layer (the message lists the layers there are) stops the compile. The
+path follows the same rule as for `.csv`, and the file is listed in `-MD` /
+`-MF` dependency files.
+
+**Size constants**
+
+Each `--#tilemap NAME` gives the program `NAME_WIDTH` and `NAME_HEIGHT` (the
+size in tiles); a `.tmx` also gives `NAME_TILE_WIDTH` and `NAME_TILE_HEIGHT`
+(the size of a tile in pixels; a `.csv` does not say, so those two are not
+set). They are globals holding numbers, set before the first statement runs.
+Don't assign to them; a name your program assigns at top level, or declares as
+a function, is left to the program.
 
 **tilemap.get() / tilemap.set()**
 

@@ -31,6 +31,7 @@ extern bool g_suppress_warnings;
 int   get_builtin_return_count (const char *);
 char *derive_cart_title_from_filename (const char *);
 TilemapAsset *parse_tilemap_csv                   (const char *, const char *, int);
+TilemapAsset *parse_tilemap_tmx                   (const char *, const char *, const char *, int);
 
 // ============================================================================
 // --#include preprocessing pass

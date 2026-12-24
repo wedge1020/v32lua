@@ -1,4 +1,4 @@
-.TH V32LUA 1 "December 2026" "v32lua 20261223-dev" "User Commands"
+.TH V32LUA 1 "December 2026" "v32lua 20261224-dev" "User Commands"
 .SH NAME
 v32lua \- compile a subset of Lua to Vircon32 assembly and cartridge XML
 .SH SYNOPSIS
@@ -800,6 +800,21 @@ A
 .BR \-\-#tilemap
 path is read relative to the folder of the source file, like the texture
 and sound paths.
+It may also be a Tiled map,
+.BI \(dq file.tmx \(dq
+.RI [ \(dqLayer\(dq ]:
+one layer (without a name, the first), numbered as tiled2vircon does
+(an empty place and the first tile are both 0; flip marks are dropped with a
+warning).
+.IR NAME _WIDTH
+and
+.IR NAME _HEIGHT
+hold the size in tiles, and for a
+.I .tmx
+.IR NAME _TILE_WIDTH
+and
+.IR NAME _TILE_HEIGHT
+the size of a tile in pixels.
 .B \-\-#tone
 .I NAME
 .RI \(dq file.tone \(dq

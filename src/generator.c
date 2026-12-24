@@ -836,6 +836,8 @@ void generate_global_setup (ASTNode *node)
         }
     }
 
+    tilemap_emit_constants ();   // NAME_WIDTH, ... of the --#tilemap hints
+
     if (node != NULL)
     {
         ASTNode *current = node;

@@ -946,6 +946,7 @@ int  main (int  argc, char** argv)
 
     // Perform full symbol pre-pass before code generation
     register_all_globals_prepass(root_node);
+    tilemap_register_constants();
     settle_return_counts();
 
     // Aliases are recorded before codegen so that "play = music.play" at the

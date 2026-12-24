@@ -233,6 +233,26 @@ static void check_hint_syntax (const char *action, int tokens, const char *raw_h
     }
 }
 
+// The optional "Layer" after a .tmx path: a new string, or NULL if there is
+// none (a "--" comment may follow instead). Anything else there is an error,
+// not quietly the first layer.
+static char *tilemap_hint_layer (const char *raw_hint, const char *name)
+{
+    const char *p = strchr (strchr (raw_hint, '"') + 1, '"') + 1;   // past the path
+    while (isspace ((unsigned char) *p)) p++;
+    if (*p == '\0' || strncmp (p, "--", 2) == 0) return NULL;
+
+    const char *close = (*p == '"') ? strchr (p + 1, '"') : NULL;
+    if (close == NULL) {
+        compiler_error (ERR_SEMANTIC, yylineno,
+            "--#tilemap '%s': the layer name goes in double quotes: "
+            "--#tilemap %s \"level.tmx\" \"Layer\" (got '--#%s')", name, name, raw_hint);
+    }
+    char *layer = (char *) calloc (1, (size_t) (close - p));
+    memcpy (layer, p + 1, (size_t) (close - p - 1));
+    return layer;
+}
+
 ASTNode *make_node_cart_hint (const char *raw_hint)
 {
     ASTNode* node = make_node(NODE_CART_HINT);
@@ -479,7 +499,16 @@ ASTNode *make_node_cart_hint (const char *raw_hint)
             }
         }
 
-        TilemapAsset *asset = parse_tilemap_csv (param2, param1, yylineno);
+        size_t len = strlen (param2);
+        TilemapAsset *asset;
+        if (len > 4 && param2[len - 4] == '.' && tolower ((unsigned char) param2[len - 3]) == 't' &&
+            tolower ((unsigned char) param2[len - 2]) == 'm' && tolower ((unsigned char) param2[len - 1]) == 'x') {
+            char *layer = tilemap_hint_layer (raw_hint, param1);
+            asset = parse_tilemap_tmx (param2, param1, layer, yylineno);
+            free (layer);
+        } else {
+            asset = parse_tilemap_csv (param2, param1, yylineno);
+        }
         if (tilemaps_tail != NULL) { tilemaps_tail->next = asset; } else { tilemaps_head = asset; }
         tilemaps_tail = asset;
 

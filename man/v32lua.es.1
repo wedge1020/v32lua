@@ -1,4 +1,4 @@
-.TH V32LUA 1 "diciembre de 2026" "v32lua 20261223-dev" "Comandos de usuario"
+.TH V32LUA 1 "diciembre de 2026" "v32lua 20261224-dev" "Comandos de usuario"
 .SH NOMBRE
 v32lua \- compila un subconjunto de Lua a ensamblador de Vircon32 y XML de cartucho
 .SH SINOPSIS
@@ -804,6 +804,21 @@ coinciden con su posici\('on en el XML generado.
 La ruta de un
 .B \-\-#tilemap
 es relativa a la carpeta del archivo fuente, como las de texturas y sonidos.
+Tambi\('en puede ser un mapa de Tiled,
+.BI \(dq fichero.tmx \(dq
+.RI [ \(dqCapa\(dq ]:
+una capa (sin nombre, la primera), numerada como lo hace tiled2vircon
+(un hueco vac\('io y el primer mosaico son 0; las marcas de volteo se
+descartan con un aviso).
+.IR NOMBRE _WIDTH
+y
+.IR NOMBRE _HEIGHT
+contienen el tama\(~no en mosaicos y, para un
+.IR .tmx ,
+.IR NOMBRE _TILE_WIDTH
+y
+.IR NOMBRE _TILE_HEIGHT
+el tama\(~no de un mosaico en p\('ixeles.
 .B \-\-#tone
 .I NOMBRE
 .RI \(dq archivo.tone \(dq

@@ -92,7 +92,7 @@ reads as cartridge settings. Put them at the top of the file.
 | `--#texture NAME "path/image.png"` | Adds a texture. `NAME` becomes a global holding its texture number (0, 1, 2, … in order). |
 | `--#sound NAME "path/sound.wav"` | Adds a sound. `NAME` holds its sound number (0, 1, 2, …). |
 | `--#tone NAME "path/song.tone"` | Music and sound effects as notes (V32SYNTH): `synth.play(NAME.song)`. See [V32SYNTH.md](V32SYNTH.md). The compiler writes one small `.vsnd` per waveform next to the assembly and adds it to the XML. |
-| `--#tilemap NAME "path/map.csv"` | Embeds a tile map in the program (see [API.md](API.md#tilemap-tilemap)). The path is relative to the folder of the source file you compile, like the texture and sound paths (not to the current directory). |
+| `--#tilemap NAME "path/map.csv"` | Embeds a tile map in the program; also `"path/map.tmx" ["Layer"]`, a layer of a Tiled map (see [API.md](API.md#tilemap-tilemap)). The path is relative to the folder of the source file you compile, like the texture and sound paths (not to the current directory). |
 | `--#include "file.lua"` | Inserts another source file here. |
 | `--#api "pico8"` / `"tic80"` / `"vircon32"` | Chooses the API, with the same values as `--api` (`native` and `v32` also mean `vircon32`). |
 | `--#p8 "cart.p8"` | PICO-8: use the sprites, flags and map of a `.p8` file. |
@@ -297,7 +297,8 @@ folder an asset needs), run `v32lua` again with the options you gave,
   line; `-g` also gives `assemble -g program`, and `-b`
   (a BIOS build) is repeated too and gives `assemble -b` (with both:
   `assemble -b -g program`).
-* **Tiled maps** (`tiled2vircon`) aren't covered; use `--#tilemap`, or add
+* **Tiled maps**: a `.tmx` named by `--#tilemap` is read by the compiler and
+  needs no step in the script. `tiled2vircon` (`.vmap` files) isn't run; add
   those lines to your own copy.
 
 `--no-build-scripts` turns all of this off (the default can also be changed

@@ -1682,8 +1682,51 @@ identifiant de région GPU, prêt à être transmis à `spr()`.
 
 Ce format est délibérément assez simple pour que la sortie **Export
 As... CSV** (par calque) de Tiled puisse être utilisée directement sans
-étape de conversion — aucune analyse TMX/TSX nulle part dans ce
-compilateur.
+étape de conversion. On peut aussi nommer directement un `.tmx`, comme
+expliqué ci-dessous.
+
+**Cartes Tiled (.tmx)**
+
+```lua
+--#tilemap LEVEL1 "level.tmx"           -- le premier calque de tuiles
+--#tilemap WALLS  "level.tmx" "walls"   -- le calque nommé "walls"
+
+function main()
+    local skip = 0
+    while true do
+        tilemap.render(LEVEL1, 0, 0, LEVEL1_WIDTH, LEVEL1_HEIGHT, 0, 0,
+                       LEVEL1_TILE_WIDTH, LEVEL1_TILE_HEIGHT, skip)
+        system.wait()
+    end
+end
+```
+
+Un indice correspond à un calque. Les nombres sont ceux de l'outil standard
+`tiled2vircon` : l'identifiant de la tuile moins le premier identifiant de la
+carte (`firstgid`), ligne par ligne, la ligne du haut en premier. **Une case
+vide vaut 0, tout comme la première tuile du tileset.** `tilemap.render()`
+dessine 0 comme n'importe quel autre nombre (région 0), sauf si vous passez
+`0` comme `skip_id` ; pour l'utiliser ainsi, réservez la première tuile du
+tileset au « rien ici ». (L'export CSV de Tiled écrit -1 pour une case vide :
+changez donc `skip_id` en passant du `.csv` au `.tmx`.) Les marques de
+retournement et de rotation sont abandonnées, avec un avertissement.
+
+Les données du calque peuvent être en CSV, Base64 (brut, zlib ou gzip) ou
+XML, et les calques placés dans des groupes sont trouvés aussi. Une carte
+infinie, un fichier abîmé, ou un fichier ou un calque absent (le message liste
+les calques présents) arrêtent la compilation. Le chemin suit la même règle
+que pour le `.csv`, et le fichier figure dans les fichiers de dépendances de
+`-MD` / `-MF`.
+
+**Constantes de taille**
+
+Chaque `--#tilemap NOM` donne au programme `NOM_WIDTH` et `NOM_HEIGHT` (la
+taille en tuiles) ; un `.tmx` donne aussi `NOM_TILE_WIDTH` et
+`NOM_TILE_HEIGHT` (la taille d'une tuile en pixels ; un `.csv` ne la dit pas,
+ces deux-là ne sont donc pas définies). Ce sont des globales contenant un
+nombre, affectées avant la première instruction. N'y affectez rien ; un nom que
+votre programme affecte au niveau principal, ou déclare comme fonction, reste
+à votre programme.
 
 **tilemap.get() / tilemap.set()**
 

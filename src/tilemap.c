@@ -23,6 +23,48 @@ void emit_tilemap_rom_data (FILE *out)
     }
 }
 
+// NAME_WIDTH, NAME_HEIGHT, and for a .tmx NAME_TILE_WIDTH, NAME_TILE_HEIGHT:
+// globals holding numbers, like a --#texture name. A name the program declares
+// itself stays the program's (a .csv program may well have its own LEVEL_WIDTH).
+static const char *const k_constants[4] = { "WIDTH", "HEIGHT", "TILE_WIDTH", "TILE_HEIGHT" };
+
+// After the symbol pre-pass: claim the names nothing else has.
+void tilemap_register_constants (void)
+{
+    char name[160];
+
+    for (TilemapAsset *t = tilemaps_head; t != NULL; t = t->next) {
+        for (int i = 0; i < 4; i++) {
+            if (i >= 2 && (t->tile_width <= 0 || t->tile_height <= 0)) break;
+            snprintf (name, sizeof (name), "%s_%s", t->name, k_constants[i]);
+            if (resolve_symbol (name) != NULL) continue;
+            register_global (name);
+            t->constants |= 1u << i;
+        }
+    }
+}
+
+// First thing in the global setup, so they are there for every statement.
+void tilemap_emit_constants (void)
+{
+    char name[160], var_access[256];
+
+    for (TilemapAsset *t = tilemaps_head; t != NULL; t = t->next) {
+        const int value[4] = { t->width, t->height, t->tile_width, t->tile_height };
+        for (int i = 0; i < 4; i++) {
+            if (!(t->constants & (1u << i))) continue;
+            snprintf (name, sizeof (name), "%s_%s", t->name, k_constants[i]);
+            get_variable_access_string (name, var_access);
+            if (g_int_mode) {
+                emit_asm ("MOV R0, %d\n", value[i]);
+            } else {
+                emit_asm ("MOV R0, %d.000000\n", value[i]);
+            }
+            emit_asm ("MOV %s, R0 ; %s\n", var_access, name);
+        }
+    }
+}
+
 // ADD -- near tilemap_head/tail or wherever's convenient
 // Resolves a bare identifier naming a --#tilemap hint. No numeric fallback
 // unlike sound ids -- a tilemap selector is always a name, never a value.

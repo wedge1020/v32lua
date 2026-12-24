@@ -1,4 +1,5 @@
 #include "v32lua.h"
+#include "tmx.h"
 #include "pathutil.h"
 #ifdef _WIN32
   #include <stdlib.h>
@@ -233,7 +234,8 @@ static char *read_whole_file (const char *path, const char *referenced_from)
 // XML; an absolute path is used as is. (--#include is different: it also
 // looks in the including file's folder and the current directory.)
 //
-TilemapAsset *parse_tilemap_csv (const char *filename, const char *name, int src_line)
+// Where a --#tilemap file is; an error at the hint's line if it cannot be opened.
+static char *tilemap_path (const char *filename, const char *name, int src_line)
 {
     char *resolved = path_beside (g_lua_filename, filename);
     FILE *probe    = fopen (resolved, "rb");
@@ -244,6 +246,43 @@ TilemapAsset *parse_tilemap_csv (const char *filename, const char *name, int src
             name, filename, resolved);
     }
     fclose (probe);
+    return resolved;
+}
+
+// A --#tilemap "level.tmx" ["Layer"]: one layer of a Tiled map, numbered as
+// tiled2vircon does (tmx.c); layer NULL is the map's first tile layer.
+TilemapAsset *parse_tilemap_tmx (const char *filename, const char *name, const char *layer, int src_line)
+{
+    TmxLayer map;
+    char     error[512];
+    char    *resolved = tilemap_path (filename, name, src_line);
+
+    if (tmx_read (resolved, layer, &map, error, sizeof (error)) != 0) {
+        compiler_error (ERR_SEMANTIC, src_line, "--#tilemap '%s': %s", name, error);
+    }
+    free (resolved);
+    if (map.flipped > 0) {
+        compiler_warning (ERR_SEMANTIC, src_line,
+            "--#tilemap '%s': flip marks dropped; %d tiles", name, map.flipped);
+    }
+
+    TilemapAsset *asset = (TilemapAsset *) calloc (1, sizeof (TilemapAsset));
+    int           count = map.width * map.height;
+    asset->name        = strdup (name);
+    asset->filename    = strdup (filename);
+    asset->width       = map.width;
+    asset->height      = map.height;
+    asset->tile_width  = map.tile_width;
+    asset->tile_height = map.tile_height;
+    asset->cells       = (int *) malloc (sizeof (int) * (size_t) count);
+    for (int i = 0; i < count; i++) asset->cells[i] = (int) map.tiles[i];
+    tmx_free (&map);
+    return asset;
+}
+
+TilemapAsset *parse_tilemap_csv (const char *filename, const char *name, int src_line)
+{
+    char *resolved = tilemap_path (filename, name, src_line);
     char *text = read_whole_file (resolved, NULL);
     free (resolved);
 

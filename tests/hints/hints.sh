@@ -2,6 +2,7 @@
 # Compile-time diagnostics around hints, paths and unsupported libraries (no DevTools needed):
 #   - a --#tilemap path is read relative to the source file, not the current directory (the old
 #     code used the current directory and blamed "--#include" in its error message);
+#   - --#tilemap with a Tiled .tmx: layers, errors, the dependency file;
 #   - malformed --# hints: --#texture/--#sound/--#tilemap/--#include that cannot be read are errors,
 #     a --#title without quotes, a hint without its value and an unknown hint are warnings
 #     (which must not disturb the rest of the parse);
@@ -41,6 +42,27 @@ mkdir -p cwdonly && printf '1,2\n' > cwdonly/only.csv && printf '%s\n%s\n' '--#t
 ( cd cwdonly && "$bin" --no-build-scripts -o ../out3.asm ../proj/h.lua ) >/dev/null 2>tm3.err && no "tilemap: found a file relative to the current directory"
 grep -qF "relative to the source file" tm3.err || no "tilemap: message does not explain the rule: $(head -c 300 tm3.err)"
 grep -qF -- "--#include" tm3.err && no "tilemap: message still mentions --#include"
+
+# ---- tilemap from a Tiled .tmx: layer by name, errors at the hint's line, the dependency file
+reads='function main() local v = tilemap.get(M, 0, 0) system.wait() end'    # unread data is trimmed away
+printf '%s\n' '<map width="2" height="1" tilewidth="8" tileheight="8" infinite="0">' \
+    '<tileset firstgid="1" name="t"/>' \
+    '<layer name="ground"><data encoding="csv">1,2147483650</data></layer>' \
+    '<layer name="walls"><data encoding="csv">0,3</data></layer></map>' > proj/maps/l.tmx
+printf '%s\n%s\n' '--#tilemap M "maps/l.tmx" "walls" -- the second one' "$reads" > proj/t.lua
+( cd elsewhere && "$bin" --no-build-scripts -MF ../t.d -o ../t1.asm ../proj/t.lua ) 2>tx1.err || no "tmx: named layer: $(head -c 300 tx1.err)"
+grep -q 'integer 0, 2$' t1.asm || no "tmx: the layer 'walls' is not in the program"
+grep -qF 'maps/l.tmx' t.d || no "tmx: not in the dependency file"
+printf '%s\n%s\n' '--#tilemap M "maps/l.tmx"' "$reads" > proj/t2.lua; ok tmx_flip proj/t2.lua -o t2.asm; warns tmx_flip 'flip marks dropped; 1 tiles'
+grep -q 'integer 0, 1$' t2.asm || no "tmx: without a layer name it is the first layer, unflipped"
+printf -- '-- x\n%s\n%s\n' '--#tilemap M "maps/l.tmx" "sky"' "$body" > proj/t3.lua
+bad tmx_nolayer 'has no layer "sky"; it has "ground", "walls"' proj/t3.lua -o t3.asm
+grep -q 'on line 2\|:2\b\|line 2' tmx_nolayer.err || no "tmx: the error is not at the hint's line: $(head -c 300 tmx_nolayer.err)"
+printf '%s\n%s\n' '--#tilemap M "maps/none.tmx"' "$body" > proj/t4.lua; bad tmx_nofile "could not open 'maps/none.tmx'" proj/t4.lua -o t4.asm
+printf '%s\n%s\n' '--#tilemap M "maps/l.tmx" walls' "$body" > proj/t5.lua; bad tmx_unquoted 'the layer name goes in double quotes' proj/t5.lua -o t5.asm
+printf '%s\n%s\n' '--#tilemap M "maps/m.csv"' '--#tilemap M "maps/l.tmx"' > proj/t6.lua; echo "$body" >> proj/t6.lua; bad tmx_twice 'declared more than once' proj/t6.lua -o t6.asm
+sed 's/infinite="0"/infinite="1"/' proj/maps/l.tmx > proj/maps/inf.tmx
+printf '%s\n%s\n' '--#tilemap M "maps/inf.tmx"' "$body" > proj/t7.lua; bad tmx_infinite 'the map is infinite' proj/t7.lua -o t7.asm
 
 # ---- malformed hints
 printf '%s\n%s\n' '--#texture bg x.png' "$body" > h1.lua;  bad hint_unquoted  '--#texture: cannot read the hint' h1.lua -o h1.asm

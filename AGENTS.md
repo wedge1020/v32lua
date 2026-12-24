@@ -112,7 +112,7 @@ Both layers' known gaps are listed in the README roadmap and `doc/PICO8.md`,
 ## Hints, assets and the XML (read before touching this)
 
 - `--#title`, `--#texture NAME "path.png"`, `--#sound NAME "path.wav"`,
-  `--#tilemap NAME "map.csv"`, `--#include "f.lua"`, `--#api` etc. are plain
+  `--#tilemap NAME "map.csv"` (or `"map.tmx" ["Layer"]`), `--#include "f.lua"`, `--#api` etc. are plain
   Lua comments the compiler reads. `NAME` becomes a global holding the
   resource number, assigned **in source order** (including across includes),
   and that order *is* the order in the XML. Never reorder them casually.
@@ -139,6 +139,10 @@ Both layers' known gaps are listed in the README roadmap and `doc/PICO8.md`,
   (`emit_synth_volume`); slot word 16 is the address of the slot's group
   volume, and `V32SYNTH_MUSICVOL` / `V32SYNTH_SFXVOL` must stay neighbours.
   Tests: `testing/synth/`; demo: `demos/synth/`.
+- **`--#tilemap` and `.tmx`**: `src/tmx.c` + `inc/tmx.h` are the reader
+  shared with v32as, v32cc and MEDIAtoVIRCON: change them together. The
+  `NAME_WIDTH` ... globals (`src/tilemap.c`) are claimed after the symbol
+  pre-pass, only for names the program has not declared.
 - **`--#tilemap` paths are relative to the source file** (`path_beside` in
   `pathutil.c`, like the texture/sound paths), not to the current directory.
 - **`-o` creates its folders** (`path_make_parent_dirs`, `ensure_output_dir` in
