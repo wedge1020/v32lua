@@ -279,7 +279,8 @@ RuntimeTrimStats runtime_trim_write (const char *buf, size_t len,
             const char *rest = NULL;
             const char *s    = skip_ws (tmp);
             size_t      ln   = label_at (s, &rest);
-            cur->label = strndup (s, ln);
+            cur->label = calloc (ln + 1, 1);         // not strndup(): MinGW has none
+            if (cur->label != NULL)  memcpy (cur->label, s, ln);
             rest = skip_ws (rest);
             if (*rest) {                    // "label: INSTR"
                 cur->body++;
