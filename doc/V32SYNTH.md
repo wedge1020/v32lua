@@ -63,9 +63,25 @@ parse. A grid can come later as an editor that writes MML.
 ### MIDI: as an import tool, not in the cartridge
 
 `MEDIAtoVIRCON song.mid` (or `v32tone midi song.mid -o song.tone`) turns a Standard MIDI File into a
-`.tone` file: each track becomes one or more channel lines (chords are split
-into voices), note times are snapped to a grid, and General MIDI drums become
-noise instruments. You then edit the result like any `.tone` file.
+`.tone` file: note times are snapped to a grid, General MIDI programs and drums
+become starting instruments, and the notes are shared out over up to eight
+lines. You then edit the result like any `.tone` file.
+
+How the notes are shared out:
+
+- Every MIDI channel gets a line of its own while there are enough: drums and a
+  bass first, then the busiest channels. Its top note (a bass: the lowest) goes
+  there.
+- The other notes of chords go where a line is free, on a line that has the same
+  channel if possible. What finds no room is left out, inner notes of chords and
+  small percussion first; a note may also be cut short.
+- Comments at the top count the notes of each channel, and how many were kept.
+- Files made for Windows 3.x can hold the tune twice, on channels 1 to 10 for
+  large synthesizers and on 13 to 16 for small ones. If most notes of 13 to 15
+  are also in 1 to 9, 13 to 16 are left out.
+- Note volumes are the velocity times the channel's volume and expression
+  (controllers 7 and 11), against the loudest channel. The pedal (64) holds a
+  note until the pedal is lifted or its line has another note.
 
 The cartridge never reads MIDI. A MIDI file is a stream of note-on/note-off
 events with delta times, controllers, tempo maps and 16 channels of patches
@@ -76,8 +92,8 @@ gives a readable file and keeps the player small.
 
 Tested on a generated MIDI file (piano, bass, drums): the import plays, and
 the cart matches `v32tone render` to within 4 sample units. Real-world MIDI
-files will need hand tuning of instruments and volumes; the importer guesses
-bass and lead by pitch range and pads every line to whole bars so the loop
+files will need hand tuning of instruments and volumes. For a channel without a
+program the importer guesses bass and lead by pitch range. It pads every line to whole bars so the loop
 stays in time.
 
 ### Waveforms: the NES set and a few more
@@ -446,7 +462,8 @@ the player; the song itself is 2 words a note.
 - No duty sweep or wave morph (one wave per sound).
 - The player and the format are per frame (60 Hz): very short notes (`l64`
   at fast tempos) round to whole frames.
-- MIDI import does not read pitch bends, controllers or more than one tempo.
+- MIDI import does not read pitch bends, panning, controllers other than volume,
+  expression and the pedal, or more than one tempo.
 - Each tool carries its own copy of `v32synth.c`: a change to the format or
   the model has to be copied to all six (v32lua, v32cc, v32c++, V32BASIC,
   v32as, MEDIAtoVIRCON) to keep their audio identical.

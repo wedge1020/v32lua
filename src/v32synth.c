@@ -1295,8 +1295,22 @@ bool v32s_write_wave_wav (int w, const char *path)
 // ---------------------------------------------------------------------------
 // MIDI import
 // ---------------------------------------------------------------------------
-typedef struct { long t0, t1; int note, vel, chan, prog; } MNote;
+// The steps: read every track; leave out a second arrangement of the same
+// tune (find_double); give each channel its instrument and volumes; snap to
+// the grid; share the notes out over the lines (share_out); write the text.
+typedef struct {
+    long tick0, tick1;          // as in the file
+    int  t0, t1;                // on the grid
+    int  want;                  // may sound on to here if its line is free (pedal, a drum's decay)
+    int  note, vel, chan, vol;  // vol 1..15
+    int  inst;                  // index in gm_inst
+    int  rank;                  // 0: the first to keep of what its channel plays at that moment
+    int  line;                  // -1: no room
+} MNote;
 typedef struct { long tick; double us_per_q; } MTempo;
+typedef struct { long tick; int seq, chan, type, val; } MCtl;       // type: a controller number, or MC_PROG
+enum { MC_VOLUME = 7, MC_EXPRESSION = 11, MC_PEDAL = 64, MC_PROG = 256 };
+#define MIDI_MAX_SECONDS 7200       // a longer song is a damaged file
 
 static uint32_t be32 (const unsigned char *p) { return (uint32_t) p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
 
@@ -1307,32 +1321,164 @@ static uint32_t varlen (const unsigned char **p, const unsigned char *end)
     return v;
 }
 
+// The instruments an import can use; only those a file needs are written.
+// ring: the frames a note needs to die away by itself (sustain 0), else 0.
+// first: for drums, which of several at once to keep (0 first).
+static const struct { const char *name, *def; int ring, first; } gm_inst[] = {
+#define GI_LEAD 0
+    { "lead",    "wave=pulse25  vol=0.35 adsr=1,8,0.6,8 vibrato=0.12,5.5,18", 0, 0 },
+#define GI_KEYS 1
+    { "keys",    "wave=square   vol=0.30 adsr=0,12,0.4,8", 0, 0 },
+#define GI_BELL 2
+    { "bell",    "wave=marimba  vol=0.45 adsr=0,30,0,0", 30, 0 },
+#define GI_ORGAN 3
+    { "organ",   "wave=organ    vol=0.35 adsr=1,0,1,4", 0, 0 },
+#define GI_GUITAR 4
+    { "guitar",  "wave=epiano   vol=0.45 adsr=0,20,0.5,6", 0, 0 },
+#define GI_DISTORTED 5
+    { "distguitar", "wave=saw      vol=0.25 adsr=0,10,0.8,6", 0, 0 },
+#define GI_BASS 6
+    { "bass",    "wave=nestri   vol=0.55 adsr=0,0,1,3", 0, 0 },
+#define GI_STRINGS 7
+    { "strings", "wave=saw      vol=0.25 adsr=6,0,1,12 vibrato=0.08,5,20", 0, 0 },
+#define GI_CHOIR 8
+    { "choir",   "wave=choir    vol=0.40 adsr=8,0,1,14", 0, 0 },
+#define GI_BRASS 9
+    { "brass",   "wave=brass    vol=0.40 adsr=2,6,0.8,6", 0, 0 },
+#define GI_REED 10
+    { "reed",    "wave=reed     vol=0.38 adsr=2,0,1,6 vibrato=0.1,5.5,18", 0, 0 },
+#define GI_FLUTE 11
+    { "flute",   "wave=flute    vol=0.45 adsr=3,0,1,6 vibrato=0.1,5,18", 0, 0 },
+#define GI_PAD 12
+    { "pad",     "wave=triangle vol=0.35 adsr=10,0,1,20", 0, 0 },
+#define GI_PLUCK 13
+    { "pluck",   "wave=pulse12  vol=0.35 adsr=0,18,0.2,6", 0, 0 },
+#define GI_KICK 14
+    { "kick",    "wave=sine     vol=0.70 adsr=0,10,0,0 slide=-1.6 pitch=c3", 10, 0 },
+#define GI_SNARE 15
+    { "snare",   "wave=noise    vol=0.40 adsr=0,9,0,0 pitch=c6", 9, 1 },
+#define GI_CRASH 16
+    { "crash",   "wave=noise    vol=0.25 adsr=0,40,0,0 pitch=c7", 40, 2 },
+#define GI_TOM 17
+    { "tom",     "wave=triangle vol=0.50 adsr=0,10,0,0 slide=-0.6 pitch=g3", 10, 3 },
+#define GI_LOWTOM 18
+    { "lowtom",  "wave=triangle vol=0.50 adsr=0,12,0,0 slide=-0.6 pitch=c3", 12, 3 },
+#define GI_HIGHTOM 19
+    { "hightom", "wave=triangle vol=0.50 adsr=0,9,0,0 slide=-0.6 pitch=d4", 9, 3 },
+#define GI_OPENHAT 20
+    { "openhat", "wave=noise    vol=0.18 adsr=0,14,0,0 pitch=c8", 14, 4 },
+#define GI_RIDE 21
+    { "ride",    "wave=pnoise   vol=0.12 adsr=0,12,0,0 pitch=c8", 12, 5 },
+#define GI_HAT 22
+    { "hat",     "wave=noise    vol=0.18 adsr=0,3,0,0 pitch=c8", 3, 6 },
+#define GI_PERC 23
+    { "perc",    "wave=triangle vol=0.40 adsr=0,6,0,0 pitch=c5", 6, 7 },
+#define GI_PING 24
+    { "ping",    "wave=sine     vol=0.25 adsr=0,12,0,0 pitch=c7", 12, 8 },
+#define GI_SHAKER 25
+    { "shaker",  "wave=noise    vol=0.10 adsr=0,2,0,0 pitch=c8", 2, 9 },
+#define GI_COUNT 26
+};
+
+// GM program -> a starting instrument (the user edits the .tone afterwards)
+static int gm_melodic (int prog)
+{
+    if (prog < 8)   return GI_KEYS;
+    if (prog < 16)  return GI_BELL;
+    if (prog < 24)  return GI_ORGAN;
+    if (prog < 29)  return GI_GUITAR;
+    if (prog < 32)  return GI_DISTORTED;
+    if (prog < 40)  return GI_BASS;
+    if (prog == 45 || prog == 46) return GI_PLUCK;      // pizzicato, harp
+    if (prog == 47) return GI_BELL;                     // timpani
+    if (prog < 52)  return GI_STRINGS;
+    if (prog < 55)  return GI_CHOIR;
+    if (prog < 64)  return GI_BRASS;
+    if (prog < 72)  return GI_REED;
+    if (prog < 80)  return GI_FLUTE;
+    if (prog < 88)  return GI_LEAD;
+    if (prog < 104) return GI_PAD;
+    if (prog < 109) return GI_PLUCK;                    // sitar, banjo, shamisen, koto, kalimba
+    if (prog < 112) return GI_REED;                     // bagpipe, fiddle, shanai
+    if (prog < 120) return GI_BELL;
+    return GI_PAD;
+}
+
+static int gm_drum (int note)
+{
+    switch (note) {
+        case 35: case 36: return GI_KICK;
+        case 37: case 38: case 39: case 40: return GI_SNARE;
+        case 41: case 43: return GI_LOWTOM;
+        case 45: case 47: return GI_TOM;
+        case 48: case 50: return GI_HIGHTOM;
+        case 42: case 44: return GI_HAT;
+        case 46: return GI_OPENHAT;
+        case 49: case 52: case 55: case 57: return GI_CRASH;
+        case 51: case 53: case 59: return GI_RIDE;
+        case 54: case 69: case 70: case 82: return GI_SHAKER;
+        case 56: case 67: case 68: case 80: case 81: return GI_PING;
+        default: return GI_PERC;
+    }
+}
+
+static int cmp_ctl (const void *a, const void *b)
+{
+    const MCtl *x = a, *y = b;
+    if (x->tick != y->tick) return x->tick < y->tick ? -1 : 1;
+    return x->seq - y->seq;
+}
+
 static int cmp_note (const void *a, const void *b)
 {
     const MNote *x = a, *y = b;
+    if (x->tick0 != y->tick0) return x->tick0 < y->tick0 ? -1 : 1;
+    if (x->note != y->note) return y->note - x->note;
+    if (x->chan != y->chan) return x->chan - y->chan;
+    return y->vel - x->vel;
+}
+
+// On the grid: by time, then channel, instrument and pitch, so that doubles are neighbours, the longest first
+static int cmp_grid (const void *a, const void *b)
+{
+    const MNote *x = a, *y = b;
     if (x->t0 != y->t0) return x->t0 < y->t0 ? -1 : 1;
-    return y->note - x->note;               // higher first: the melody gets the first line
+    if (x->chan != y->chan) return x->chan - y->chan;
+    if (x->inst != y->inst) return x->inst - y->inst;
+    if (x->note != y->note) return y->note - x->note;
+    if (x->t1 != y->t1) return y->t1 - x->t1;
+    return y->vol - x->vol;
 }
 
-// GM program -> a starting instrument (the user edits the .tone afterwards)
-static const char *gm_family (int prog, int chan)
+// The order the notes get their places in: what each channel needs most first
+static int cmp_rank (const void *a, const void *b)
 {
-    if (chan == 9) return NULL;
-    if (prog >= 32 && prog < 40) return "bass";
-    if (prog >= 40 && prog < 56) return "strings";
-    if (prog >= 56 && prog < 80) return "lead";
-    if (prog >= 80 && prog < 88) return "lead";
-    if (prog >= 88 && prog < 96) return "pad";
-    if (prog < 8)                return "keys";
-    return "lead";
+    const MNote *x = *(MNote *const *) a, *y = *(MNote *const *) b;
+    if (x->rank != y->rank) return x->rank - y->rank;
+    return x < y ? -1 : x > y;          // as they are in the list: by time
 }
 
-static const char *gm_drum (int note)
+// Files for Windows 3.x hold the tune twice: channels 1 to 10 for large
+// synthesizers, 13 to 16 for small ones (drums on 16). One of the two is
+// meant to be played. True if this is such a file: most notes of 13 to 15
+// are also among 1 to 9. The notes are in the order of cmp_note.
+static bool find_double (const MNote *n, int nn)
 {
-    if (note == 35 || note == 36) return "kick";
-    if (note == 38 || note == 40 || note == 37 || note == 39) return "snare";
-    if (note == 42 || note == 44 || note == 46 || note == 49 || note == 51 || note == 57) return "hat";
-    return "tom";
+    int count[16] = { 0 }, both = 0;
+    for (int i = 0; i < nn; i++) count[n[i].chan]++;
+    if (count[9] == 0 || count[15] == 0 || count[10] || count[11]) return false;
+    int small = count[12] + count[13] + count[14];
+    if (small == 0) return false;
+    for (int i = 0; i < nn; ) {
+        int j = i, large = 0, s = 0;
+        for (; j < nn && n[j].tick0 == n[i].tick0 && n[j].note == n[i].note; j++) {
+            if (n[j].chan < 9) large = 1;
+            else if (n[j].chan >= 12 && n[j].chan < 15) s++;
+        }
+        if (large) both += s;
+        i = j;
+    }
+    return both * 2 > small;
 }
 
 // Writes `units` (of 1/grid whole notes) as MML lengths: "c4&c16" or "r4 r16".
@@ -1357,6 +1503,105 @@ static int emit_len (FILE *out, int units, int grid, const char *tok, const char
     return col;
 }
 
+// Ranks the notes (in the order of cmp_grid). Of what a channel plays at the
+// moment a note starts, the highest note comes first (for a bass the lowest),
+// then the lowest, then the inner notes from the top. Drums: by kind.
+static void rank_notes (MNote *n, int nn, const bool drums[16])
+{
+    int (*until)[128] = malloc (sizeof (int[128]) * 16);
+    if (until == NULL) return;                          // every rank 0: by time alone
+    for (int c = 0; c < 16; c++) for (int k = 0; k < 128; k++) until[c][k] = -1;
+    for (int i = 0; i < nn; ) {
+        int j = i;
+        for (; j < nn && n[j].t0 == n[i].t0; j++) if (until[n[j].chan][n[j].note] < n[j].t1) until[n[j].chan][n[j].note] = n[j].t1;
+        for (int k = i; k < j; k++) {
+            int c = n[k].chan, above = 0, below = 0;
+            if (drums[c]) {
+                for (int m = i; m < j; m++)
+                    if (n[m].chan == c && (gm_inst[n[m].inst].first < gm_inst[n[k].inst].first ||
+                                           (gm_inst[n[m].inst].first == gm_inst[n[k].inst].first && m < k))) above++;
+                n[k].rank = above;
+                continue;
+            }
+            for (int p = 0; p < 128; p++) if (until[c][p] > n[k].t0) { if (p > n[k].note) above++; else if (p < n[k].note) below++; }
+            if (n[k].inst == GI_BASS) { int t = above; above = below; below = t; }
+            n[k].rank = above == 0 ? 0 : below == 0 ? 1 : 1 + above;
+        }
+        i = j;
+    }
+    free (until);
+}
+
+static void put (int *cell, int units, MNote *n, int i, int line, int len)
+{
+    n[i].line = line;
+    n[i].t1 = n[i].t0 + len;
+    for (int u = n[i].t0; u < n[i].t1; u++) cell[(long) line * units + u] = i;
+}
+
+// Shares the notes out over at most maxch lines, each one note at a time.
+// Every channel gets a line of its own while there are enough (drums, a bass,
+// then the busiest channels); its first notes go there. The others go where there is
+// room, a line that has the same channel first, shortened if they must be.
+// Returns the lines used, or -1 without memory.
+static int share_out (MNote *n, int nn, int units, int maxch, const bool drums[16])
+{
+    int home[16], order[16], nchan = 0;
+    long busy[16] = { 0 };
+    for (int i = 0; i < nn; i++) busy[n[i].chan] += n[i].t1 - n[i].t0 + 1;
+    for (int i = 0; i < nn; i++)
+        if ((drums[n[i].chan] || n[i].inst == GI_BASS) && busy[n[i].chan] < 1000000000) busy[n[i].chan] += 1000000000;
+    for (int c = 0; c < 16; c++) { home[c] = -1; if (busy[c]) order[nchan++] = c; }
+    for (int i = 1; i < nchan; i++)
+        for (int k = i; k > 0 && busy[order[k]] > busy[order[k - 1]]; k--) { int t = order[k]; order[k] = order[k - 1]; order[k - 1] = t; }
+    for (int i = 0; i < nchan && i < maxch; i++) home[order[i]] = 0;
+    int nlines = 0;
+    for (int c = 0; c < 16; c++) if (home[c] == 0) home[c] = nlines++;      // the lines in the order of the channels
+
+    int *cell = malloc (sizeof (int) * (size_t) units * maxch);
+    MNote **by = malloc (sizeof (MNote *) * nn);
+    int (*has)[16] = calloc (maxch, sizeof *has);                           // notes of each channel on each line
+    if (cell == NULL || by == NULL || has == NULL) { free (cell); free (by); free (has); return -1; }
+    for (long u = 0; u < (long) units * maxch; u++) cell[u] = -1;
+    #define FREE_FROM(line, m, len) do { len = 0; while ((m)->t0 + len < (m)->t1 && cell[(long) (line) * units + (m)->t0 + len] < 0) len++; } while (0)
+    for (int i = 0; i < nn; i++) {
+        int k = home[n[i].chan], len;
+        if (k < 0 || n[i].rank != 0) continue;
+        FREE_FROM (k, &n[i], len);
+        if (len == n[i].t1 - n[i].t0) { put (cell, units, n, i, k, len); has[k][n[i].chan]++; }
+    }
+    for (int i = 0; i < nn; i++) by[i] = &n[i];
+    qsort (by, nn, sizeof *by, cmp_rank);
+    for (int i = 0; i < nn; i++) {
+        MNote *m = by[i];
+        if (m->line >= 0) continue;
+        int want = m->t1 - m->t0, best = -1, bestlen = 0;
+        long bestscore = -1;
+        for (int k = 0; k < maxch; k++) {
+            int len;
+            FREE_FROM (k, m, len);
+            if (len == 0) continue;
+            // its own line, then one that already has its channel, then an unused one
+            long score = k == home[m->chan] ? 3000000 : has[k][m->chan] ? 1000000 + has[k][m->chan] : k >= nlines ? 500000 : 0;
+            if (len > bestlen || (len == bestlen && score > bestscore)) { best = k; bestlen = len; bestscore = score; }
+        }
+        // a short rest of a long note is no use
+        if (best < 0 || bestlen * 4 < want) continue;
+        put (cell, units, n, (int) (m - n), best, bestlen);
+        has[best][m->chan]++;
+        if (best >= nlines) nlines = best + 1;
+    }
+    // The pedal, and drums and bells that die away: on until the line's next note.
+    for (int i = 0; i < nn; i++) {
+        if (n[i].line < 0) continue;
+        while (n[i].t1 < n[i].want && n[i].t1 < units && cell[(long) n[i].line * units + n[i].t1] < 0)
+            cell[(long) n[i].line * units + n[i].t1++] = i;
+    }
+    #undef FREE_FROM
+    free (cell); free (by); free (has);
+    return nlines;
+}
+
 // path only names the file in messages and in the "imported from" comment
 bool v32s_midi_data_to_tone (const unsigned char *d, long sz, const char *path, FILE *out, int grid, int maxch,
                              char *err, size_t errsz)
@@ -1364,20 +1609,29 @@ bool v32s_midi_data_to_tone (const unsigned char *d, long sz, const char *path, 
     if (sz < 14 || memcmp (d, "MThd", 4) != 0) { snprintf (err, errsz, "%s: not a Standard MIDI File", path); return false; }
     int ntrk = d[10] << 8 | d[11], div = d[12] << 8 | d[13];
     if (div & 0x8000) { snprintf (err, errsz, "%s: SMPTE time division is not supported", path); return false; }
+    if (div == 0) { snprintf (err, errsz, "%s: not a Standard MIDI File", path); return false; }
     MNote *notes = NULL; int nn = 0, cn = 0;
+    MCtl *ctl = NULL; int nc = 0, cc = 0;
     MTempo tempos[256]; int nt = 0;
-    long pos = 8 + be32 (d + 4);
-    for (int t = 0; t < ntrk && pos + 8 <= sz; t++) {
+    long (*on_t)[128] = malloc (sizeof (long[128]) * 16);
+    int (*on_v)[128] = malloc (sizeof (int[128]) * 16);
+    bool memory = on_t != NULL && on_v != NULL;
+    #define ADD_NOTE(CH, KEY, END) do { \
+        if (nn == cn) { MNote *g = realloc (notes, sizeof (MNote) * (cn ? cn * 2 : 256)); if (g == NULL) { memory = false; break; } notes = g; cn = cn ? cn * 2 : 256; } \
+        notes[nn++] = (MNote) { .tick0 = on_t[CH][KEY], .tick1 = (END), .note = (KEY), .vel = on_v[CH][KEY], .chan = (CH), .line = -1 }; \
+        on_t[CH][KEY] = -1; } while (0)
+    long pos = 8 + (long) be32 (d + 4);
+    for (int t = 0; memory && t < ntrk && pos >= 0 && pos + 8 <= sz; t++) {
         if (memcmp (d + pos, "MTrk", 4) != 0) break;
         long len = be32 (d + pos + 4);
+        if (len < 0 || len > sz - pos - 8) len = sz - pos - 8;
         const unsigned char *p = d + pos + 8, *end = p + len;
-        if (end > d + sz) end = d + sz;
         long tick = 0;
-        int run = 0, prog[16] = { 0 };
-        long on_t[16][128]; int on_v[16][128];
+        int run = 0;
         for (int a = 0; a < 16; a++) for (int b = 0; b < 128; b++) on_t[a][b] = -1;
-        while (p < end) {
+        while (memory && p < end) {
             tick += varlen (&p, end);
+            if (tick < 0 || tick > 0x3FFFFFFF) tick = 0x3FFFFFFF;
             if (p >= end) break;
             int st = *p;
             if (st & 0x80) p++; else st = run;
@@ -1385,124 +1639,228 @@ bool v32s_midi_data_to_tone (const unsigned char *d, long sz, const char *path, 
                 if (p >= end) break;
                 int type = *p++;
                 uint32_t l = varlen (&p, end);
-                if (type == 0x51 && l == 3 && nt < 256) { tempos[nt].tick = tick; tempos[nt].us_per_q = p[0] << 16 | p[1] << 8 | p[2]; nt++; }
+                if (l > (size_t) (end - p)) break;
+                if (type == 0x51 && l == 3 && nt < 256 && (p[0] | p[1] | p[2])) { tempos[nt].tick = tick; tempos[nt].us_per_q = p[0] << 16 | p[1] << 8 | p[2]; nt++; }
                 p += l;
                 continue;
             }
-            if (st == 0xF0 || st == 0xF7) { uint32_t l = varlen (&p, end); p += l; continue; }
+            if (st == 0xF0 || st == 0xF7) { uint32_t l = varlen (&p, end); if (l > (size_t) (end - p)) break; p += l; continue; }
             run = st;
             int ty = st & 0xF0, chn = st & 0x0F;
-            int a = (p < end) ? *p++ : 0, b = 0;
-            if (ty != 0xC0 && ty != 0xD0) b = (p < end) ? *p++ : 0;
-            if (ty == 0xC0) prog[chn] = a;
-            if (ty == 0x90 && b > 0) {
-                if (on_t[chn][a] >= 0) goto off;
-                on_t[chn][a] = tick; on_v[chn][a] = b;
-            } else if (ty == 0x80 || (ty == 0x90 && b == 0)) {
-            off:
-                if (on_t[chn][a] >= 0) {
-                    if (nn == cn) { cn = cn ? cn * 2 : 256; notes = realloc (notes, sizeof (MNote) * cn); }
-                    notes[nn++] = (MNote) { on_t[chn][a], tick, a, on_v[chn][a], chn, prog[chn] };
-                    on_t[chn][a] = -1;
-                    if (ty == 0x90 && b > 0) { on_t[chn][a] = tick; on_v[chn][a] = b; }
-                }
+            int a = (p < end) ? *p++ & 127 : 0, b = 0;
+            if (ty != 0xC0 && ty != 0xD0) b = (p < end) ? *p++ & 127 : 0;
+            if (ty == 0xC0 || (ty == 0xB0 && (a == MC_VOLUME || a == MC_EXPRESSION || a == MC_PEDAL))) {
+                if (nc == cc) { MCtl *g = realloc (ctl, sizeof (MCtl) * (cc ? cc * 2 : 256)); if (g == NULL) { memory = false; break; } ctl = g; cc = cc ? cc * 2 : 256; }
+                ctl[nc] = (MCtl) { tick, nc, chn, ty == 0xC0 ? MC_PROG : a, ty == 0xC0 ? a : b };
+                nc++;
+            } else if (ty == 0x80 || ty == 0x90) {
+                if (on_t[chn][a] >= 0) ADD_NOTE (chn, a, tick);
+                if (ty == 0x90 && b > 0) { on_t[chn][a] = tick; on_v[chn][a] = b; }
             }
         }
+        // a note still held ends with its track
+        for (int c = 0; c < 16; c++) for (int k = 0; k < 128; k++) if (memory && on_t[c][k] >= 0) ADD_NOTE (c, k, tick);
         pos += 8 + len;
     }
-    if (nn == 0) { free (notes); snprintf (err, errsz, "%s: no notes", path); return false; }
+    #undef ADD_NOTE
+    free (on_t); free (on_v);
+    #define GIVE_UP(...) do { free (notes); free (ctl); snprintf (err, errsz, __VA_ARGS__); return false; } while (0)
+    if (!memory) GIVE_UP ("%s: out of memory", path);
+    // note 0 is a rest in MML
+    int keep = 0;
+    for (int i = 0; i < nn; i++) if (notes[i].note > 0) notes[keep++] = notes[i];
+    nn = keep;
+    if (nn == 0) GIVE_UP ("%s: no notes", path);
+    qsort (notes, nn, sizeof (MNote), cmp_note);
+    if (nc) qsort (ctl, nc, sizeof (MCtl), cmp_ctl);
+
+    // which channels, and which of them are drums
+    bool drums[16] = { false };
+    drums[9] = true;
+    int left_out = 0;
+    if (find_double (notes, nn)) {
+        keep = 0;
+        for (int i = 0; i < nn; i++) if (notes[i].chan < 12) notes[keep++] = notes[i];
+        left_out = nn - keep;
+        nn = keep;
+    } else {
+        bool small = true;              // only the arrangement for small synthesizers?
+        for (int i = 0; i < nn; i++) if (notes[i].chan < 12) small = false;
+        drums[15] = small;
+    }
+
+    // programs, volumes and the pedal at each note
+    int prog[16], volume[16], expression[16], first_prog[16];
+    double *loud = malloc (sizeof (double) * nn), loudest = 0;
+    if (loud == NULL) GIVE_UP ("%s: out of memory", path);
+    for (int c = 0; c < 16; c++) { prog[c] = first_prog[c] = -1; volume[c] = 100; expression[c] = 127; }
+    long tpu4 = div * 4L;               // ticks per grid step, times the grid
+    for (int i = 0, e = 0; i < nn; i++) {
+        MNote *m = &notes[i];
+        for (; e < nc && ctl[e].tick <= m->tick0; e++) {
+            int c = ctl[e].chan;
+            if (ctl[e].type == MC_PROG) prog[c] = ctl[e].val;
+            else if (ctl[e].type == MC_VOLUME) volume[c] = ctl[e].val;
+            else if (ctl[e].type == MC_EXPRESSION) expression[c] = ctl[e].val;
+        }
+        // the loudest it gets: a note may start silent and swell
+        int v = volume[m->chan], x = expression[m->chan];
+        loud[i] = v * x;
+        for (int k = e; k < nc && k < e + 1000 && ctl[k].tick < m->tick1; k++) {
+            if (ctl[k].chan != m->chan) continue;
+            if (ctl[k].type == MC_VOLUME) v = ctl[k].val; else if (ctl[k].type == MC_EXPRESSION) x = ctl[k].val;
+            if (v * x > loud[i]) loud[i] = v * x;
+        }
+        if (loud[i] > loudest) loudest = loud[i];
+        if (first_prog[m->chan] < 0) first_prog[m->chan] = prog[m->chan];
+        m->inst = drums[m->chan] ? gm_drum (m->note) : prog[m->chan] < 0 ? -1 : gm_melodic (prog[m->chan]);
+        m->want = 0;
+    }
+    // the pedal holds a note until it is lifted
+    {
+        // for each channel, walk its pedal events along with its notes
+        for (int c = 0; c < 16; c++) {
+            int *ev = NULL, ne = 0;
+            for (int k = 0; k < nc; k++) if (ctl[k].chan == c && ctl[k].type == MC_PEDAL) ne++;
+            if (ne == 0) continue;
+            ev = malloc (sizeof (int) * ne);
+            if (ev == NULL) continue;
+            ne = 0;
+            for (int k = 0; k < nc; k++) if (ctl[k].chan == c && ctl[k].type == MC_PEDAL) ev[ne++] = k;
+            for (int i = 0; i < nn; i++) {
+                if (notes[i].chan != c || drums[c]) continue;
+                int lo = 0, hi = ne;            // the first event after the key is released
+                while (lo < hi) { int mid = (lo + hi) / 2; if (ctl[ev[mid]].tick <= notes[i].tick1) lo = mid + 1; else hi = mid; }
+                if (lo == 0 || ctl[ev[lo - 1]].val < 64) continue;
+                while (lo < ne && ctl[ev[lo]].val >= 64) lo++;
+                if (lo < ne) notes[i].want = (int) lround ((double) ctl[ev[lo]].tick * grid / tpu4);
+            }
+            free (ev);
+        }
+    }
+    // A channel that never says what it is gets a guess from its range: a low
+    // one is a bass, the highest one the lead.
+    {
+        double sum[16] = { 0 }; int cnt[16] = { 0 }, top = -1;
+        for (int i = 0; i < nn; i++) if (notes[i].inst < 0) { sum[notes[i].chan] += notes[i].note; cnt[notes[i].chan]++; }
+        for (int c = 0; c < 16; c++) if (cnt[c] && sum[c] / cnt[c] >= 48.0 && (top < 0 || sum[c] / cnt[c] > sum[top] / cnt[top])) top = c;
+        for (int i = 0; i < nn; i++) {
+            int c = notes[i].chan;
+            if (notes[i].inst < 0) notes[i].inst = c == top ? GI_LEAD : sum[c] / cnt[c] < 48.0 ? GI_BASS : GI_KEYS;
+        }
+    }
+
     double bpm = (nt > 0) ? 60000000.0 / tempos[0].us_per_q : 120.0;
     int tempo = (int) lround (bpm);
-    if (nt > 1) fprintf (out, "# note: the file changes tempo %d times; this uses the first, %d BPM\n", nt - 1, tempo);
-    // quantize to the grid: ticks per grid unit = div * 4 / grid
-    double tpu = div * 4.0 / grid;
+    if (tempo < 1) tempo = 1;
+    if (tempo > 999) tempo = 999;
+    // to the grid
+    int total[16] = { 0 }, played[16] = { 0 }, silent = 0;
+    double step = 3600.0 / tempo * 4 / grid;            // frames in a step
+    keep = 0;
     for (int i = 0; i < nn; i++) {
-        notes[i].t0 = lround (notes[i].t0 / tpu);
-        notes[i].t1 = lround (notes[i].t1 / tpu);
-        if (notes[i].t1 <= notes[i].t0) notes[i].t1 = notes[i].t0 + 1;
+        MNote m = notes[i];
+        if (loud[i] <= 0) { silent++; continue; }
+        double t0 = (double) m.tick0 * grid / tpu4, t1 = (double) m.tick1 * grid / tpu4;
+        if (t1 * step > MIDI_MAX_SECONDS * 60.0) { free (loud); GIVE_UP ("%s: the song is too long", path); }
+        m.t0 = (int) lround (t0);
+        m.t1 = (int) lround (t1);
+        int ring = gm_inst[m.inst].ring;
+        if (drums[m.chan] || m.t1 <= m.t0) m.t1 = m.t0 + 1;
+        if (ring && m.want < m.t0 + (int) ceil (ring / step)) m.want = m.t0 + (int) ceil (ring / step);
+        m.vol = (int) (m.vel * 15 * (loud[i] / loudest) + 63) / 127;
+        if (m.vol < 1) m.vol = 1;
+        total[m.chan]++;
+        notes[keep++] = m;
     }
-    qsort (notes, nn, sizeof (MNote), cmp_note);
-    // lines: greedy, each a monophonic voice; drums on their own lines
-    long line_end[V32S_MAX_CH]; int line_chan[V32S_MAX_CH];
-    int  nlines = 0, dropped = 0;
-    int *line_of = malloc (sizeof (int) * nn);
+    nn = keep;
+    free (loud);
+    if (nn == 0) GIVE_UP ("%s: no notes", path);
+    qsort (notes, nn, sizeof (MNote), cmp_grid);
+    // The same note twice at once is one note (two kinds of kick are one, too).
+    keep = 0;
     for (int i = 0; i < nn; i++) {
-        int best = -1;
-        for (int k = 0; k < nlines; k++)
-            if (line_end[k] <= notes[i].t0 && line_chan[k] == notes[i].chan) { best = k; break; }
-        if (best < 0 && nlines < maxch) { best = nlines++; line_chan[best] = notes[i].chan; }
-        if (best < 0) {
-            for (int k = 0; k < nlines; k++) if (line_end[k] <= notes[i].t0) { best = k; line_chan[k] = notes[i].chan; break; }
+        MNote *l = keep ? &notes[keep - 1] : NULL, *m = &notes[i];
+        if (l && l->t0 == m->t0 && l->chan == m->chan && l->inst == m->inst && (l->note == m->note || drums[m->chan])) {
+            if (m->vol > l->vol) l->vol = m->vol;
+            played[m->chan]++;
+            continue;
         }
-        line_of[i] = best;
-        if (best < 0) { dropped++; continue; }
-        line_end[best] = notes[i].t1;
+        notes[keep++] = *m;
     }
-    fprintf (out, "# imported from %s: %d notes, %d lines%s; quantized to 1/%d notes\n", path, nn - dropped, nlines,
-             dropped ? " (overlapping notes beyond the lines were dropped)" : "", grid);
-    if (dropped) fprintf (out, "# %d notes dropped (more than %d at once)\n", dropped, maxch);
-    fprintf (out, "tempo %d\n\n", tempo);
-    fprintf (out, "instrument lead    wave=pulse25  vol=0.35 adsr=1,8,0.6,8 vibrato=0.12,5.5,18\n");
-    fprintf (out, "instrument keys    wave=square   vol=0.30 adsr=0,12,0.4,8\n");
-    fprintf (out, "instrument strings wave=saw      vol=0.25 adsr=6,0,1,12 vibrato=0.08,5,20\n");
-    fprintf (out, "instrument pad     wave=triangle vol=0.35 adsr=10,0,1,20\n");
-    fprintf (out, "instrument bass    wave=nestri   vol=0.55 adsr=0,0,1,3\n");
-    fprintf (out, "instrument kick    wave=sine     vol=0.70 adsr=0,10,0,0 slide=-1.6 pitch=c3\n");
-    fprintf (out, "instrument snare   wave=noise    vol=0.40 adsr=0,9,0,0 pitch=c6\n");
-    fprintf (out, "instrument hat     wave=noise    vol=0.18 adsr=0,3,0,0 pitch=c8\n");
-    fprintf (out, "instrument tom     wave=triangle vol=0.50 adsr=0,10,0,0 slide=-0.6 pitch=g3\n\n");
+    nn = keep;
+    // Notes played legato overlap a little: end them where the next one starts.
+    {
+        int next[16];
+        for (int c = 0; c < 16; c++) next[c] = -1;
+        for (int i = nn - 1, at = nn - 1; i >= 0; i--) {
+            // next[c]: the first start in channel c after this note's
+            for (; at > i && notes[at].t0 > notes[i].t0; at--) next[notes[at].chan] = notes[at].t0;
+            int x = next[notes[i].chan];
+            if (x > notes[i].t0 && notes[i].t1 == x + 1) notes[i].t1 = x;
+        }
+    }
+    int song_end = 0;
+    for (int i = 0; i < nn; i++) if (notes[i].t1 > song_end) song_end = notes[i].t1;
     // Every line runs to the same end (whole bars), or the lines would drift
     // apart each time the song loops.
-    long song_end = 0;
-    for (int i = 0; i < nn; i++) if (line_of[i] >= 0 && notes[i].t1 > song_end) song_end = notes[i].t1;
     song_end = (song_end + grid - 1) / grid * grid;
-    // A line still on the default (piano) sound gets a guess from its range:
-    // low lines are bass, the highest line is the lead.
-    const char *line_inst[V32S_MAX_CH] = { 0 };
-    {
-        double avg[V32S_MAX_CH] = { 0 }; int cnt[V32S_MAX_CH] = { 0 }, top = -1;
-        for (int i = 0; i < nn; i++) {
-            int k = line_of[i];
-            if (k < 0 || notes[i].chan == 9) continue;
-            avg[k] += notes[i].note; cnt[k]++;
-        }
-        for (int k = 0; k < nlines; k++) {
-            if (cnt[k] == 0) continue;
-            avg[k] /= cnt[k];
-            if (avg[k] < 48.0) line_inst[k] = "bass";
-            else if (top < 0 || avg[k] > avg[top]) top = k;
-        }
-        if (top >= 0) line_inst[top] = "lead";
+    rank_notes (notes, nn, drums);
+    if (maxch < 1) maxch = 1;
+    if (maxch > V32S_MAX_CH) maxch = V32S_MAX_CH;
+    int nlines = share_out (notes, nn, song_end, maxch, drums);
+    if (nlines < 0) GIVE_UP ("%s: out of memory", path);
+    #undef GIVE_UP
+
+    bool used[GI_COUNT] = { false };
+    int all = 0, kept = 0;
+    for (int i = 0; i < nn; i++) if (notes[i].line >= 0) { used[notes[i].inst] = true; played[notes[i].chan]++; }
+    for (int c = 0; c < 16; c++) { all += total[c]; kept += played[c]; }
+    fprintf (out, "# imported from %s: %d of %d notes, %d lines; quantized to 1/%d notes\n", path, kept, all, nlines, grid);
+    if (kept < all) fprintf (out, "# (a song has %d lines at most, one note at a time each: inner notes of chords and small percussion are left out first)\n", maxch);
+    if (left_out) fprintf (out, "# channels 13-16 are left out (%d notes): the same tune once more, for small synthesizers\n", left_out);
+    if (silent) fprintf (out, "# left out, their channel's volume is 0: %d notes\n", silent);
+    if (nt > 1) fprintf (out, "# note: the file changes tempo %d times; this uses the first, %d BPM\n", nt - 1, tempo);
+    for (int c = 0; c < 16; c++) {
+        if (total[c] == 0) continue;
+        fprintf (out, "# channel %d: ", c + 1);
+        if (drums[c]) fprintf (out, "drums");
+        else if (first_prog[c] >= 0) fprintf (out, "program %d", first_prog[c] + 1);
+        else fprintf (out, "no program");
+        bool of[GI_COUNT] = { false };
+        for (int i = 0; i < nn; i++) if (notes[i].chan == c) of[notes[i].inst] = true;
+        if (!drums[c]) for (int g = 0; g < GI_COUNT; g++) if (of[g]) fprintf (out, " (%s)", gm_inst[g].name);
+        fprintf (out, ", %d of %d notes\n", played[c], total[c]);
     }
-    fprintf (out, "song main loop\n");
+    fprintf (out, "tempo %d\n\n", tempo);
+    for (int g = 0; g < GI_COUNT; g++) if (used[g]) fprintf (out, "instrument %-10s %s\n", gm_inst[g].name, gm_inst[g].def);
+    fprintf (out, "\nsong main loop\n");
     for (int k = 0; k < nlines; k++) {
-        long t = 0;
+        int t = 0, cur_inst = -1, cur_oct = -100, cur_vol = -1;
         int col = fprintf (out, "  %d: ", k + 1);
-        const char *cur_inst = "";
-        int cur_oct = -100, cur_vol = -1;
         for (int i = 0; i < nn; i++) {
-            if (line_of[i] != k) continue;
             MNote *m = &notes[i];
-            if (m->t0 > t) { col += emit_len (out, (int) (m->t0 - t), grid, "r", " "); col += fprintf (out, " "); }
-            const char *in = (m->chan == 9) ? gm_drum (m->note) : gm_family (m->prog, m->chan);
-            if (m->chan != 9 && strcmp (in, "keys") == 0 && line_inst[k] != NULL) in = line_inst[k];
-            if (strcmp (in, cur_inst) != 0) { col += fprintf (out, "@%s ", in); cur_inst = in; }
-            int vol = (m->vel * 15 + 63) / 127;
-            if (vol != cur_vol) { col += fprintf (out, "v%d ", vol); cur_vol = vol; }
+            if (m->line != k) continue;
+            if (m->t0 > t) { col += emit_len (out, m->t0 - t, grid, "r", " "); col += fprintf (out, " "); }
+            if (m->inst != cur_inst) { col += fprintf (out, "@%s ", gm_inst[m->inst].name); cur_inst = m->inst; }
+            if (m->vol != cur_vol) { col += fprintf (out, "v%d ", m->vol); cur_vol = m->vol; }
             static const char *nm[12] = { "c", "c+", "d", "d+", "e", "f", "f+", "g", "g+", "a", "a+", "b" };
             int oct = m->note / 12 - 1;
-            if (oct != cur_oct) { col += fprintf (out, "o%d ", oct < 0 ? 0 : oct); cur_oct = oct; }
-            col += emit_len (out, (int) (m->t1 - m->t0), grid, nm[m->note % 12], "&");
+            if (oct < 0) { char tok[8]; snprintf (tok, sizeof tok, "n%d,", m->note); col += emit_len (out, m->t1 - m->t0, grid, tok, "&"); }
+            else {
+                if (oct != cur_oct) { col += fprintf (out, "o%d ", oct); cur_oct = oct; }
+                col += emit_len (out, m->t1 - m->t0, grid, nm[m->note % 12], "&");
+            }
             col += fprintf (out, " ");
             t = m->t1;
             if (col > 100) { fprintf (out, "\n  %d: ", k + 1); col = 5; }
         }
-        if (song_end > t) emit_len (out, (int) (song_end - t), grid, "r", " ");
+        if (song_end > t) emit_len (out, song_end - t, grid, "r", " ");
         fprintf (out, "\n");
     }
     fprintf (out, "end\n");
-    free (line_of);
     free (notes);
+    free (ctl);
     return true;
 }
 

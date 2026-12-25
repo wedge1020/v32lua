@@ -1,6 +1,12 @@
 # Changelog
 
 ## 20261225-dev
+- **Fix (`v32tone midi`): MIDI import kept too few instruments.** Lines were handed out in the order the notes came, so a busy file lost half
+  its notes and whole parts were heard only here and there. Now every MIDI channel has a line of its own while there are enough (drums and
+  a bass first), and inner notes of chords are what is left out. A tune that a file holds twice (channels 1 to 10 and 13 to 16, as made for
+  Windows 3.x) is imported once. New: 26 starting instruments instead of 9, of which only those used are written; channel volume, expression
+  and pedal; programs set in another track; notes held to the end of a track. Comments count the notes kept of each channel. A damaged
+  file could make the reader write outside its tables. `src/v32synth.c`, `doc/V32SYNTH.md`.
 - **Fix: V32SYNTH clicked.** A note that began while another sounded, a note that ended in the middle of its wave, and a large step of a short envelope made the sound jump, which was heard as crackling (HULLABAHUE's music). The player now starts a note, and moves a voice whose volume takes a large step, where its wave is as high as what was heard last, and lets a finished note run to the end of its wave. For `sine`, `triangle`, `nestri` and the soft waves; `saw`, the pulses and the noises are made of jumps and play as before. The ROM has 65 heights for each of these waves in use (word 19 of an instrument points to them), and the waves are stored from their rising zero. A minute of HULLABAHUE had 115 clicks and has none; its mean cost went from 66,030 to 66,350 cycles a frame. `doc/V32SYNTH.md`, "No clicks"; `src/v32synth.c`, `src/runtime/synth.s`, `src/synth.c`; test `08_synth_no_clicks`.
 
 ## 20261224-dev
