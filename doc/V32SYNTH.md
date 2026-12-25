@@ -24,7 +24,7 @@ sample, from every tool.
 | Hint | `--#tone NAME "file.tone"` (v32lua) |
 | Lua API | `synth.play`, `synth.sfx`, `synth.stop`, `synth.note`, `synth.volume`, `synth.voicevolume`, `synth.playing`; `NAME.song` names |
 | Tools | `v32tone` (check, render to WAV, bake to VSND, MIDI to `.tone`); MEDIAtoVIRCON (MIDI to `.tone`, `.tone` to WAV or VSND) |
-| Cost | about 550 CPU cycles a frame for a 7-voice song (0.2% of a frame); a 15 s song is about 26 KB of cartridge instead of 2.7 MB recorded |
+| Cost | about 1,250 CPU cycles a frame for a 7-voice song (0.5% of a frame); a 15 s song is about 26 KB of cartridge instead of 2.7 MB recorded |
 | Channels | SPU channels 4..15 (8 music voices, 4 effect voices); 0..3 stay with `music.*` / `sfx.*` |
 
 ---
@@ -100,14 +100,14 @@ Two ways were built and measured in v32sim:
 |---|---|---|
 | What is in the cart | one looped single-cycle wave per waveform used, plus the notes (2 words per note) | the whole song rendered as one VSND |
 | How | `--#tone` + `synth.play(NAME.song)` | `v32tone bake file.tone song song.vsnd`, then `--#sound` + `music.play` |
-| Cart for the demo song (15 s, 7 voices) | 33,280 B (base program 4,324 B) | 2,571,128 B |
-| CPU per frame (v32sim, mean / max) | 543 / 957 cycles | 2 cycles (the SPU does the work) |
+| Cart for the demo song (15 s, 7 voices) | 35,272 B (base program 4,324 B) | 2,571,128 B |
+| CPU per frame (v32sim, mean / max) | 1,233 / 3,487 cycles | 2 cycles (the SPU does the work) |
 | SPU channels | one per voice (up to 7 here) | one |
 | Change tempo, volume, notes at run time | yes | no |
 
 Live is the point of V32SYNTH: the cart shrinks by a factor of about 80 and
-the cost is well under 1% of the 250,000 cycles of a frame (a song plus four
-effects at once: mean 833, max 1,416). Baking is there for a jingle that must
+the cost is about 0.5% of the 250,000 cycles of a frame (a song plus four
+effects at once: mean 1,371, max 3,846). Baking is there for a jingle that must
 cost nothing at run time, or a song that needs more voices than there are
 channels; it uses the same renderer as the preview, so it sounds the same.
 
@@ -275,9 +275,29 @@ Linear ADSR in frames: attack from 0 to 1, decay to the sustain level,
 sustain until the note's gate ends, release to 0. Channel volume = level x
 instrument volume x note volume (`v`/15) x master volume x group volume x
 voice volume (`synth.voicevolume`),
-multiplied in that order and written every frame. A note-on is STOP, ASSIGN sound, set volume and speed, PLAY (a sound
-can only be assigned to a stopped channel, and PLAY takes the loop flag from
-the sound, which the init sets on every wave).
+multiplied in that order and written every frame.
+
+### No clicks
+
+A sound that jumps from one height to another clicks. A note that started at the beginning of its wave while the last one
+still sounded, a note that stopped in the middle of a wave, or a short envelope that takes a big step in one frame would
+do that, so the player hides those jumps for the waves that have none of their own: `sine`, `triangle`, `nestri` and the
+soft waves.
+
+- The bank has 65 heights of each of these waves (one every 4 samples), and the wave is stored so that it starts where it
+  rises through zero.
+- A note-on writes nothing to the SPU: what the voice was playing goes on until the player steps the voice in the same
+  frame. The new wave then starts (STOP, ASSIGN sound, PLAY; a sound can only be assigned to a stopped channel, and PLAY
+  takes the loop flag from the sound) at the position where it is as high as what was heard last, going the same way if
+  it can. Its attack starts from the volume that was still sounding instead of from 0.
+- When a voice's volume changes by more than 0.03 in a frame, its position moves in the same way. If the wave is nowhere
+  high enough at the new volume, the volume of that frame falls only so far that the crest of the wave is, and the rest
+  follows in the next frames. If that frame would end near a crest again, it plays a little faster, to the next place
+  where the wave is low. So `SPU_ChannelVolume` can be above the envelope's value for up to three frames.
+- A note that is over, or stopped, plays on to the end of its wave's period (`SPU_ChannelLoopEnabled` = 0), a zero, and
+  the channel stops there by itself: up to 256 samples of the wave, less than a frame for most notes.
+
+`saw`, `square`, the pulses, `noise` and `pnoise` are made of jumps, so they start, step and stop at once.
 
 ### Three volumes: master, music, effects
 
@@ -407,9 +427,9 @@ cycles per frame (a frame has 250,000).
 | Program | Cart | Mean | p95 | Max |
 |---|---|---|---|---|
 | empty loop | 4,324 B | 2 | 2 | 2 |
-| `--#tone`, nothing playing | 32,788 B | 184 | | |
-| 7-voice song (`demos/synth`, theme) | 33,280 B | 543 | 902 | 957 |
-| song + 4 effects at once | 33,280 B | 833 | | 1,416 |
+| `--#tone`, nothing playing | 34,796 B | 184 | | |
+| 7-voice song (`demos/synth`, theme) | 35,272 B | 1,233 | 2,971 | 3,487 |
+| song + 4 effects at once | 35,272 B | 1,371 | 3,132 | 3,846 |
 | the same song baked (`v32tone bake` + `--#sound`) | 2,571,128 B | 2 | 2 | 2 |
 
 Most of the 28 KB a `--#tone` cart adds is the long noise wave (16 KB) and

@@ -1,0 +1,4 @@
+# 08_synth_no_clicks.lua: a wave without jumps (sine) and one with (square)
+tempo 120
+instrument soft wave=sine   vol=1 adsr=0,0,1,0
+instrument hard wave=square vol=1 adsr=0,0,1,0

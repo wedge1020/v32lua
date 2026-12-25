@@ -24,6 +24,8 @@
 #define V32S_NAME           32
 #define V32S_INST_WORDS     20      // words per instrument record in ROM
 #define V32S_PEAK           8000    // wavetable peak (16-bit), the mix's headroom
+#define V32S_TAB_STEPS      64      // places of a period whose heights the player knows
+#define V32S_STEP           0.03f   // a larger step of a voice's volume in one frame is hidden
 
 // Waveforms. The order is the ROM order of the wave table (doc/V32SYNTH.md).
 typedef enum {
@@ -95,6 +97,7 @@ int   v32s_wave_period  (int wave);
 int   v32s_wave_pitch_period (int wave);
 const char *v32s_wave_name (int wave);
 bool  v32s_write_wave_vsnd (int wave, const char *path);
+bool  v32s_wave_table   (int wave, int tab[V32S_TAB_STEPS + 1]);   // false: a wave with jumps
 
 // Reading. Returns NULL and fills err on failure.
 V32SDoc *v32s_load        (const char *path, char *err, size_t errsz);
@@ -125,7 +128,8 @@ bool  v32s_write_vsnd (const char *path, const float *st, long n);
 // the cartridge sound id of wavetable w (-1: not in the cartridge);
 // inst_base is the index of this document's first instrument in the
 // program-wide instrument table; prefix names this document's labels.
-void  v32s_emit_instruments (FILE *f, const V32SDoc *doc, const int wave_sound[V32S_WAVES]);
+void  v32s_emit_wave_tables (FILE *f, unsigned waves, const char *label);
+void  v32s_emit_instruments (FILE *f, const V32SDoc *doc, const int wave_sound[V32S_WAVES], const char *tables);
 void  v32s_emit_song        (FILE *f, const V32SDoc *doc, int song, int inst_base, const char *label);
 
 

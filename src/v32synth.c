@@ -14,6 +14,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+// a * b + c in two steps, as the console does it: some compilers make one of it (ARM), which rounds differently
+#if defined(__clang__)
+#pragma STDC FP_CONTRACT OFF
+#elif defined(__GNUC__)
+#pragma GCC optimize ("fp-contract=off")
+#endif
+
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
@@ -109,12 +116,42 @@ static void wave_fill (int w, float *t)
     }
 }
 
-// The whole stored wave: a period and the loop sample.
+// The waves without jumps in them: sine, triangle, nestri and the soft ones. The player can
+// start one of these anywhere in its period, and lets it run to its end when a note is over.
+static bool wave_smooth (int w)
+{
+    return w == V32S_SINE || w == V32S_TRIANGLE || w == V32S_NESTRI || w >= V32S_EPIANO;
+}
+
+// The whole stored wave: a period and the loop sample. A smooth wave is turned so that it
+// starts, and so ends, where it rises through zero.
 static void wave_fill_stored (int w, float *t)
 {
     int n = v32s_wave_period (w);
     wave_fill (w, t);
+    if (wave_smooth (w)) {
+        float turned[256];
+        int   at = 0;
+        float best = 2;
+        for (int i = 0; i < n; i++) {
+            float a = t[(i + n - 1) % n], b = t[i];
+            if (a <= 1e-6f && b >= -1e-6f && a < b && fabsf (b) < best) { best = fabsf (b); at = i; }
+        }
+        for (int i = 0; i < n; i++) turned[i] = t[(at + i) % n];
+        memcpy (t, turned, sizeof (float) * n);
+    }
     t[n] = t[0];
+}
+
+// The height of a smooth wave at V32S_TAB_STEPS places of its period, and at its end: what
+// the player looks up to find where a wave is as high as another. False: not a smooth wave.
+bool v32s_wave_table (int w, int tab[V32S_TAB_STEPS + 1])
+{
+    float t[257];
+    if (!wave_smooth (w)) return false;
+    wave_fill_stored (w, t);
+    for (int i = 0; i <= V32S_TAB_STEPS; i++) tab[i] = (int) lrintf (t[i * (256 / V32S_TAB_STEPS)] * V32S_PEAK);
+    return true;
 }
 
 static bool write_vsnd_samples (const char *path, const int16_t *l, const int16_t *r, long n)
@@ -697,15 +734,70 @@ typedef struct {
     int   note, stage, t, age;
     float vol, level, rel, slide;
     float speed, amp;             // what the player writes to the SPU this frame
-    double position;              // SPU channel
-    bool  playing;
+    bool  start;                  // the note's wave starts in this frame's pv_frame
+    float from;                   // the attack's first level: what still sounded, as a part of this note
+    const int *tab;               // heights of the wave on the channel (NULL: not a smooth one)
+    double position;              // SPU channel: position, assigned wave, volume, loop
+    int   wave;
+    float volume;
+    bool  playing, looped;
 } PVoice;
 
 static void pv_note_on (PVoice *v, const V32SInst *in, int note, int vol)
 {
     v->in = in; v->note = note; v->vol = vol / 15.0f;
     v->stage = 1; v->t = 0; v->age = 0; v->slide = 0; v->level = 0;
-    v->playing = true; v->position = 0;
+    v->start = true;              // what sounds on the channel goes on until then
+}
+
+// The channel at the end of a note: a smooth wave runs to the end of its period, a zero, and
+// stops there by itself; any other is stopped.
+static void pv_end (PVoice *v)
+{
+    v->stage = 0; v->start = false; v->amp = 0;
+    if (v->tab) v->looped = false; else v->playing = false;
+}
+
+// How high the channel's wave is, and whether it rises there.
+static float pv_height (const PVoice *v, bool *up)
+{
+    int   p = (int) v->position, i = p >> 2;
+    float a, b;
+    if (i > V32S_TAB_STEPS - 1) i = V32S_TAB_STEPS - 1;
+    a = (float) v->tab[i];
+    b = (float) v->tab[i + 1];
+    *up = b >= a;
+    return (a + (b - a) * ((float) (p - i * 4) * 0.25f)) * v->volume;
+}
+
+// Puts the channel where TAB's wave is HIGH at this frame's volume: going the same way if it can,
+// else the other way. If it is nowhere as high, the volume falls only so far that its crest is;
+// and when the frame would end high again, where the volume could hardly fall further, it goes a
+// little faster, to the next place where the wave is low.
+static void pv_place (PVoice *v, const int *tab, float high, bool up)
+{
+    float want = high / v->amp;
+    int   other = -1, near = 0;
+    float a = (float) tab[0] - want, least = fabsf (a);
+    for (int i = 0; i < V32S_TAB_STEPS; i++) {
+        float b = (float) tab[i + 1] - want;
+        if (a * b <= 0 && a != b) {
+            int p = i * 4 + (int) (4.0f * (a / (a - b)));
+            if ((b > a) == up) { v->position = p; return; }
+            if (other < 0) other = p;
+        }
+        if (fabsf (b) < least) { least = fabsf (b); near = i * 4 + 4; }
+        a = b;
+    }
+    v->position = other >= 0 ? other : near;
+    if (other < 0) {
+        int end = ((int) (v->speed * 735.0f + (float) near) & 255) >> 2, crest = abs (tab[near >> 2]), n = 0;
+        v->amp = v->amp * (want / (float) tab[near >> 2]);
+        if (abs (tab[end]) * 2 > crest) {
+            while (n < V32S_TAB_STEPS && abs (tab[(end + n) & 63]) * 3 > crest) n++;
+            v->speed = v->speed + (float) (n * 4) / 735.0f;
+        }
+    }
 }
 
 static void pv_release (PVoice *v)
@@ -713,21 +805,34 @@ static void pv_release (PVoice *v)
     if (v->stage >= 1 && v->stage <= 3) { v->rel = v->level; v->stage = 4; v->t = 0; }
 }
 
-// One frame of one voice: envelope, pitch; sets speed and amp.
-static void pv_frame (PVoice *v, float master)
+// One frame of one voice: envelope, pitch; sets speed and amp, and the channel.
+static void pv_frame (PVoice *v, const int *const tabs[V32S_WAVES], float master)
 {
     const V32SInst *in = v->in;
+    const int *tab;
+    float high = 0;
+    bool  up = true;
     if (v->stage == 0 || in == NULL) { v->amp = 0; return; }
+    tab = tabs[in->wave];
+    if (v->start) {
+        v->from = 0;
+        if (v->playing && v->tab && tab) {
+            float full = in->vol * v->vol * master;
+            high = pv_height (v, &up);
+            if (full > 0.0001f) v->from = v->volume / full;
+            if (v->from > 1.0f) v->from = 1.0f;
+        }
+    }
     switch (v->stage) {
         case 1:
             if (v->t >= in->a) { v->stage = 2; v->t = 0; goto decay; }
-            v->level = (float) v->t / in->a;
+            v->level = v->from + (1.0f - v->from) * ((float) v->t / in->a);
             break;
         case 2:
         decay:
             if (v->t >= in->d) {
                 v->level = in->s;
-                if (in->s <= 0) { v->stage = 0; v->playing = false; v->amp = 0; return; }
+                if (in->s <= 0) { pv_end (v); return; }
                 v->stage = 3;
                 break;
             }
@@ -737,7 +842,7 @@ static void pv_frame (PVoice *v, float master)
             v->level = in->s;
             break;
         case 4:
-            if (v->t >= in->r) { v->stage = 0; v->playing = false; v->amp = 0; return; }
+            if (v->t >= in->r) { pv_end (v); return; }
             v->level = v->rel * (1.0f - (float) v->t / in->r);
             break;
     }
@@ -752,6 +857,20 @@ static void pv_frame (PVoice *v, float master)
     v->speed = powf (2.0f, (semi - 69.0f) * 0.083333336f) * a4;   // as the runtime: FMUL by 1/12, then POW
     if (v->speed > 128.0f) v->speed = 128.0f;
     v->amp = v->level * in->vol * v->vol * master;
+    // A wave starts, or goes on after a large step of the volume, where it is as high as what was
+    // heard last: a jump there is a click.
+    if (v->start) {
+        v->start = false;
+        v->playing = v->looped = true;
+        v->position = 0;
+        v->wave = in->wave;
+        v->tab = tab;
+        if (tab && v->amp > 0.0001f) pv_place (v, tab, high, up);
+    } else if (v->tab && v->amp > 0.0001f && fabsf (v->amp - v->volume) > V32S_STEP) {
+        high = pv_height (v, &up);
+        pv_place (v, v->tab, high, up);
+    }
+    v->volume = v->amp;
 }
 
 // Advances a track by one frame (before the voice's frame).
@@ -796,7 +915,10 @@ long v32s_render (const V32SDoc *doc, int song, int loops, float **out, long *lo
     float *buf = calloc ((size_t) frames * spf * 2 + 2, sizeof (float));
     int16_t *wt[V32S_WAVES] = { 0 };
     float tmp[8200];
+    int   heights[V32S_WAVES][V32S_TAB_STEPS + 1];
+    const int *tabs[V32S_WAVES];
     for (int w = 0; w < V32S_WAVES; w++) {
+        tabs[w] = v32s_wave_table (w, heights[w]) ? heights[w] : NULL;
         int n = v32s_wave_length (w);
         wt[w] = malloc (sizeof (int16_t) * n);
         wave_fill_stored (w, tmp);
@@ -807,21 +929,22 @@ long v32s_render (const V32SDoc *doc, int song, int loops, float **out, long *lo
         bool any = false, tracks = false;
         for (int k = 0; k < sg->nch; k++) {
             pv_track (&v[k], doc, sg->loop);
-            pv_frame (&v[k], 1.0f);
-            if (v[k].stage != 0) any = true;
+            pv_frame (&v[k], tabs, 1.0f);
+            if (v[k].stage != 0 || v[k].playing) any = true;
             if (v[k].ch) tracks = true;
         }
         for (int i = 0; i < spf; i++) {
             int16_t acc = 0;
             for (int k = 0; k < sg->nch; k++) {
-                if (v[k].stage == 0) continue;
-                int w = v[k].in->wave, per = v32s_wave_period (w);
-                float t = (float) acc + v[k].amp * (float) wt[w][(int) v[k].position];
+                if (!v[k].playing) continue;
+                int w = v[k].wave, per = v32s_wave_period (w);
+                float t = (float) acc + v[k].volume * (float) wt[w][(int) v[k].position];
                 if (t > 32767.0f || t < -32768.0f) v32s_render_wraps++;
                 acc = (int16_t) (int32_t) t;
                 double prev = v[k].position;
                 v[k].position += v[k].speed;
-                if (prev <= per && v[k].position > per) v[k].position = fmod (v[k].position, (double) per);
+                if (v[k].looped && prev <= per && v[k].position > per) v[k].position = fmod (v[k].position, (double) per);
+                if (v[k].position > per) v[k].playing = false;
             }
             buf[(f * spf + i) * 2] = buf[(f * spf + i) * 2 + 1] = acc / 32768.0f;
         }
@@ -879,7 +1002,20 @@ bool v32s_write_vsnd (const char *path, const float *st, long n)
 // ---------------------------------------------------------------------------
 // ROM tables
 // ---------------------------------------------------------------------------
-void v32s_emit_instruments (FILE *f, const V32SDoc *doc, const int wave_sound[V32S_WAVES])
+// _LABEL_WAVE: for every smooth wave of WAVES (a bit each), its heights.
+void v32s_emit_wave_tables (FILE *f, unsigned waves, const char *label)
+{
+    int tab[V32S_TAB_STEPS + 1];
+    for (int w = 0; w < V32S_WAVES; w++) {
+        if (!(waves & (1u << w)) || !v32s_wave_table (w, tab)) continue;
+        fprintf (f, "%s_%s:", label, v32s_wave_name (w));
+        for (int i = 0; i <= V32S_TAB_STEPS; i++) fprintf (f, "%s%d", i % 13 ? ", " : "\n    integer ", tab[i]);
+        fprintf (f, "\n");
+    }
+}
+
+// tables: the label of v32s_emit_wave_tables; word 19 is the address of the wave's (0: none)
+void v32s_emit_instruments (FILE *f, const V32SDoc *doc, const int wave_sound[V32S_WAVES], const char *tables)
 {
     for (int i = 0; i < doc->ninst; i++) {
         const V32SInst *in = &doc->inst[i];
@@ -895,7 +1031,8 @@ void v32s_emit_instruments (FILE *f, const V32SDoc *doc, const int wave_sound[V3
         fprintf (f, "    integer %d, %d, %d, %d, %d, %d, %d\n", in->fixed_note, in->arp_n,
                  in->arp_speed < 1 ? 1 : in->arp_speed, in->arp[0], in->arp[1], in->arp[2], in->arp[3]);
         fprintf (f, "    float %.7f, %.7f\n", in->detune, 440.0f * v32s_wave_pitch_period (in->wave) / V32S_RATE);
-        fprintf (f, "    integer 0\n");
+        if (wave_smooth (in->wave)) fprintf (f, "    pointer %s_%s\n", tables, v32s_wave_name (in->wave));
+        else                        fprintf (f, "    integer 0\n");
     }
 }
 
@@ -940,7 +1077,9 @@ void v32s_emit_song (FILE *f, const V32SDoc *doc, int s, int inst_base, const ch
 //     1 volume f  2 attack  3 decay  4 sustain f  5 release  6 vibrato depth f
 //     7 vibrato rate f (radians/frame)  8 vibrato delay  9 slide f
 //     10 fixed note  11 arp count  12 arp frames/step  13-16 arp offsets
-//     17 detune f  18 speed of A4 f  19 loop end of the wave (samples - 1)
+//     17 detune f  18 speed of A4 f  19 loop end of the wave (samples - 1), and
+//     << 16 where the wave's heights are, from this instrument (0: none)
+//   heights of the smooth waves in use: V32S_TAB_STEPS + 1 words each
 //   cue (song or sfx): 0 its offset in the bank  1 channels  2 loop (0/1)
 //     then per channel: start, end, loop point (offsets from the cue; 0 0 0:
 //     no track; loop point 0: none), then the events (2 words, as v32lua's,
@@ -994,6 +1133,9 @@ static bool bank_words (const V32SDoc *doc, const int wave_sound[V32S_WAVES], Wo
     wb_put (&b, 1);
     wb_put (&b, doc->ninst);
     wb_put (&b, 3);
+    int tab[V32S_TAB_STEPS + 1], tab_at[V32S_WAVES] = { 0 }, end = 3 + doc->ninst * V32S_C_INST;
+    for (int w = 0; w < V32S_WAVES; w++)
+        if ((v32s_waves_used (doc) & (1u << w)) && wave_smooth (w)) { tab_at[w] = end; end += V32S_TAB_STEPS + 1; }
     for (int i = 0; i < doc->ninst; i++) {
         const V32SInst *in = &doc->inst[i];
         inst_at[i] = b.n;
@@ -1013,7 +1155,11 @@ static bool bank_words (const V32SDoc *doc, const int wave_sound[V32S_WAVES], Wo
         for (int k = 0; k < 4; k++) wb_put (&b, in->arp[k]);
         wb_put (&b, f2w (in->detune));
         wb_put (&b, f2w (440.0f * v32s_wave_pitch_period (in->wave) / V32S_RATE));
-        wb_put (&b, v32s_wave_length (in->wave) - 1);
+        wb_put (&b, (v32s_wave_length (in->wave) - 1) | (tab_at[in->wave] ? (tab_at[in->wave] - inst_at[i]) << 16 : 0));
+    }
+    for (int w = 0; w < V32S_WAVES; w++) {
+        if (!tab_at[w] || !v32s_wave_table (w, tab)) continue;
+        for (int i = 0; i <= V32S_TAB_STEPS; i++) wb_put (&b, tab[i]);
     }
     for (int s = 0; s < doc->nsongs; s++) {
         const V32SSong *sg = &doc->songs[s];

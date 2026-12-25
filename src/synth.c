@@ -181,7 +181,10 @@ void synth_emit_rom (FILE *f)
         if (wave_sound[w] >= 0)
             fprintf (f, "    integer %d, %d ; %s\n", wave_sound[w], v32s_wave_length (w) - 1, v32s_wave_name (w));
     fprintf (f, "__v32synth_inst:\n");
-    for (int i = 0; i < nbanks; i++) v32s_emit_instruments (f, banks[i].doc, wave_sound);
+    for (int i = 0; i < nbanks; i++) v32s_emit_instruments (f, banks[i].doc, wave_sound, "__v32synth_heights");
+    unsigned used = 0;
+    for (int w = 0; w < V32S_WAVES; w++) if (wave_sound[w] >= 0) used |= 1u << w;
+    v32s_emit_wave_tables (f, used, "__v32synth_heights");
     fprintf (f, "__v32synth_cues:\n");
     for (int i = 0; i < nbanks; i++)
         for (int s = 0; s < banks[i].doc->nsongs; s++)
