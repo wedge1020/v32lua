@@ -1,5 +1,11 @@
 # Changelog
 
+## 20261226-dev
+- **`v32tone midi`: tempo changes are kept.** The import used the first tempo of a file for the whole song. Now each line of the song has `t` commands
+  at the places where the MIDI file changes, on the grid and in whole BPM; a note or rest that goes on over a change is tied (`c4& t90 c8`). Before
+  the first tempo of a file it is 120 BPM, as the MIDI standard says. A file with one tempo gives the same text as before. A comment says how many
+  changes there are. The number of changes is no longer limited to 256. `src/v32synth.c`, `doc/V32SYNTH.md`.
+
 ## 20261225-dev
 - **Fix (`v32tone midi`): MIDI import kept too few instruments.** Lines were handed out in the order the notes came, so a busy file lost half
   its notes and whole parts were heard only here and there. Now every MIDI channel has a line of its own while there are enough (drums and

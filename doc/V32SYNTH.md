@@ -76,6 +76,9 @@ How the notes are shared out:
   channel if possible. What finds no room is left out, inner notes of chords and
   small percussion first; a note may also be cut short.
 - Comments at the top count the notes of each channel, and how many were kept.
+- Tempo changes become `t` commands, on the grid, in whole BPM and at the same
+  places in every line, which so stay together. A note or rest that goes on over
+  one is tied: `c4& t90 c8`. A slow ritardando can give many of them.
 - Files made for Windows 3.x can hold the tune twice, on channels 1 to 10 for
   large synthesizers and on 13 to 16 for small ones. If most notes of 13 to 15
   are also in 1 to 9, 13 to 16 are left out.
@@ -462,8 +465,8 @@ the player; the song itself is 2 words a note.
 - No duty sweep or wave morph (one wave per sound).
 - The player and the format are per frame (60 Hz): very short notes (`l64`
   at fast tempos) round to whole frames.
-- MIDI import does not read pitch bends, panning, controllers other than volume,
-  expression and the pedal, or more than one tempo.
+- MIDI import does not read pitch bends, panning, or controllers other than volume,
+  expression and the pedal.
 - Each tool carries its own copy of `v32synth.c`: a change to the format or
   the model has to be copied to all six (v32lua, v32cc, v32c++, V32BASIC,
   v32as, MEDIAtoVIRCON) to keep their audio identical.

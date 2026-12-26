@@ -1307,7 +1307,8 @@ typedef struct {
     int  rank;                  // 0: the first to keep of what its channel plays at that moment
     int  line;                  // -1: no room
 } MNote;
-typedef struct { long tick; double us_per_q; } MTempo;
+typedef struct { long tick; int seq; double us_per_q; } MTempo;
+typedef struct { int at, bpm; double frames; } MSpan;                // from this grid step on; frames: how many come before it
 typedef struct { long tick; int seq, chan, type, val; } MCtl;       // type: a controller number, or MC_PROG
 enum { MC_VOLUME = 7, MC_EXPRESSION = 11, MC_PEDAL = 64, MC_PROG = 256 };
 #define MIDI_MAX_SECONDS 7200       // a longer song is a damaged file
@@ -1429,6 +1430,13 @@ static int cmp_ctl (const void *a, const void *b)
     return x->seq - y->seq;
 }
 
+static int cmp_tempo (const void *a, const void *b)
+{
+    const MTempo *x = a, *y = b;
+    if (x->tick != y->tick) return x->tick < y->tick ? -1 : 1;
+    return x->seq - y->seq;
+}
+
 static int cmp_note (const void *a, const void *b)
 {
     const MNote *x = a, *y = b;
@@ -1499,6 +1507,35 @@ static int emit_len (FILE *out, int units, int grid, const char *tok, const char
         col += fprintf (out, "%s%s%d%s", first ? "" : join, tok, bestlen, dotted ? "." : "");
         first = false;
         units -= best;
+    }
+    return col;
+}
+
+// The stretch of one tempo that a grid step is in.
+static int span_at (const MSpan *s, int ns, double at)
+{
+    int lo = 0, hi = ns;
+    while (hi - lo > 1) { int mid = (lo + hi) / 2; if (s[mid].at <= at) lo = mid; else hi = mid; }
+    return lo;
+}
+
+// The frames from the start of the song to a grid step.
+static double frames_at (const MSpan *s, int ns, double at, int grid)
+{
+    const MSpan *x = &s[span_at (s, ns, at)];
+    return x->frames + (at - x->at) * 14400.0 / x->bpm / grid;
+}
+
+// emit_len for a note or rest from `a` to `b`, in pieces where the tempo changes: "c4& t90 c8".
+static int emit_span (FILE *out, int a, int b, int grid, const char *tok, const char *join, const MSpan *s, int ns, int *bpm)
+{
+    int col = 0;
+    for (int k = span_at (s, ns, a); a < b; k++) {
+        int stop = k + 1 < ns && s[k + 1].at < b ? s[k + 1].at : b;
+        if (s[k].bpm != *bpm) { *bpm = s[k].bpm; col += fprintf (out, "t%d ", *bpm); }
+        col += emit_len (out, stop - a, grid, tok, join);
+        if (stop < b) col += fprintf (out, "%s", *join == '&' ? "& " : " ");
+        a = stop;
     }
     return col;
 }
@@ -1612,7 +1649,7 @@ bool v32s_midi_data_to_tone (const unsigned char *d, long sz, const char *path, 
     if (div == 0) { snprintf (err, errsz, "%s: not a Standard MIDI File", path); return false; }
     MNote *notes = NULL; int nn = 0, cn = 0;
     MCtl *ctl = NULL; int nc = 0, cc = 0;
-    MTempo tempos[256]; int nt = 0;
+    MTempo *tempos = NULL; int nt = 0, ct = 0;
     long (*on_t)[128] = malloc (sizeof (long[128]) * 16);
     int (*on_v)[128] = malloc (sizeof (int[128]) * 16);
     bool memory = on_t != NULL && on_v != NULL;
@@ -1640,7 +1677,11 @@ bool v32s_midi_data_to_tone (const unsigned char *d, long sz, const char *path, 
                 int type = *p++;
                 uint32_t l = varlen (&p, end);
                 if (l > (size_t) (end - p)) break;
-                if (type == 0x51 && l == 3 && nt < 256 && (p[0] | p[1] | p[2])) { tempos[nt].tick = tick; tempos[nt].us_per_q = p[0] << 16 | p[1] << 8 | p[2]; nt++; }
+                if (type == 0x51 && l == 3 && (p[0] | p[1] | p[2])) {
+                    if (nt == ct) { MTempo *g = realloc (tempos, sizeof (MTempo) * (ct ? ct * 2 : 64)); if (g == NULL) { memory = false; break; } tempos = g; ct = ct ? ct * 2 : 64; }
+                    tempos[nt] = (MTempo) { tick, nt, p[0] << 16 | p[1] << 8 | p[2] };
+                    nt++;
+                }
                 p += l;
                 continue;
             }
@@ -1664,7 +1705,8 @@ bool v32s_midi_data_to_tone (const unsigned char *d, long sz, const char *path, 
     }
     #undef ADD_NOTE
     free (on_t); free (on_v);
-    #define GIVE_UP(...) do { free (notes); free (ctl); snprintf (err, errsz, __VA_ARGS__); return false; } while (0)
+    MSpan *spans = NULL;
+    #define GIVE_UP(...) do { free (notes); free (ctl); free (tempos); free (spans); snprintf (err, errsz, __VA_ARGS__); return false; } while (0)
     if (!memory) GIVE_UP ("%s: out of memory", path);
     // note 0 is a rest in MML
     int keep = 0;
@@ -1750,24 +1792,41 @@ bool v32s_midi_data_to_tone (const unsigned char *d, long sz, const char *path, 
         }
     }
 
-    double bpm = (nt > 0) ? 60000000.0 / tempos[0].us_per_q : 120.0;
-    int tempo = (int) lround (bpm);
-    if (tempo < 1) tempo = 1;
-    if (tempo > 999) tempo = 999;
+    // The tempo and its changes, on the grid: the last one of a step counts. 120 until a file says something else.
+    spans = malloc (sizeof (MSpan) * (nt + 1));
+    if (spans == NULL) { free (loud); GIVE_UP ("%s: out of memory", path); }
+    int ns = 1;
+    spans[0] = (MSpan) { 0, 120, 0.0 };
+    if (nt) qsort (tempos, nt, sizeof (MTempo), cmp_tempo);
+    for (int i = 0; i < nt; i++) {
+        double place = (double) tempos[i].tick * grid / tpu4, bpm = 60000000.0 / tempos[i].us_per_q;
+        if (place > 1e9) break;
+        int at = (int) lround (place), n = (int) lround (bpm);
+        n = n < 1 ? 1 : n > 999 ? 999 : n;
+        if (at > spans[ns - 1].at) spans[ns++].at = at;
+        spans[ns - 1].bpm = n;
+        if (ns > 1 && spans[ns - 2].bpm == n) ns--;     // no change after all
+    }
+    for (int i = 1; i < ns; i++) spans[i].frames = spans[i - 1].frames + (double) (spans[i].at - spans[i - 1].at) * 14400.0 / spans[i - 1].bpm / grid;
+    int tempo = spans[0].bpm;
     // to the grid
     int total[16] = { 0 }, played[16] = { 0 }, silent = 0;
-    double step = 3600.0 / tempo * 4 / grid;            // frames in a step
     keep = 0;
     for (int i = 0; i < nn; i++) {
         MNote m = notes[i];
         if (loud[i] <= 0) { silent++; continue; }
         double t0 = (double) m.tick0 * grid / tpu4, t1 = (double) m.tick1 * grid / tpu4;
-        if (t1 * step > MIDI_MAX_SECONDS * 60.0) { free (loud); GIVE_UP ("%s: the song is too long", path); }
+        if (t1 > 1e9 || frames_at (spans, ns, t1, grid) > MIDI_MAX_SECONDS * 60.0) { free (loud); GIVE_UP ("%s: the song is too long", path); }
         m.t0 = (int) lround (t0);
         m.t1 = (int) lround (t1);
         int ring = gm_inst[m.inst].ring;
         if (drums[m.chan] || m.t1 <= m.t0) m.t1 = m.t0 + 1;
-        if (ring && m.want < m.t0 + (int) ceil (ring / step)) m.want = m.t0 + (int) ceil (ring / step);
+        if (ring) {
+            double from = frames_at (spans, ns, m.t0, grid);
+            int u = m.t0 + 1;
+            while (frames_at (spans, ns, u, grid) - from < ring - 1e-6) u++;
+            if (m.want < u) m.want = u;
+        }
         m.vol = (int) (m.vel * 15 * (loud[i] / loudest) + 63) / 127;
         if (m.vol < 1) m.vol = 1;
         total[m.chan]++;
@@ -1820,7 +1879,12 @@ bool v32s_midi_data_to_tone (const unsigned char *d, long sz, const char *path, 
     if (kept < all) fprintf (out, "# (a song has %d lines at most, one note at a time each: inner notes of chords and small percussion are left out first)\n", maxch);
     if (left_out) fprintf (out, "# channels 13-16 are left out (%d notes): the same tune once more, for small synthesizers\n", left_out);
     if (silent) fprintf (out, "# left out, their channel's volume is 0: %d notes\n", silent);
-    if (nt > 1) fprintf (out, "# note: the file changes tempo %d times; this uses the first, %d BPM\n", nt - 1, tempo);
+    while (ns > 1 && spans[ns - 1].at >= song_end) ns--;
+    if (ns > 1) {
+        int lo = tempo, hi = tempo;
+        for (int i = 1; i < ns; i++) { if (spans[i].bpm < lo) lo = spans[i].bpm; if (spans[i].bpm > hi) hi = spans[i].bpm; }
+        fprintf (out, "# the tempo changes %d time%s, between %d and %d BPM: the t commands, at the same places in every line\n", ns - 1, ns > 2 ? "s" : "", lo, hi);
+    }
     for (int c = 0; c < 16; c++) {
         if (total[c] == 0) continue;
         fprintf (out, "# channel %d: ", c + 1);
@@ -1836,31 +1900,33 @@ bool v32s_midi_data_to_tone (const unsigned char *d, long sz, const char *path, 
     for (int g = 0; g < GI_COUNT; g++) if (used[g]) fprintf (out, "instrument %-10s %s\n", gm_inst[g].name, gm_inst[g].def);
     fprintf (out, "\nsong main loop\n");
     for (int k = 0; k < nlines; k++) {
-        int t = 0, cur_inst = -1, cur_oct = -100, cur_vol = -1;
+        int t = 0, cur_inst = -1, cur_oct = -100, cur_vol = -1, cur_bpm = tempo;
         int col = fprintf (out, "  %d: ", k + 1);
         for (int i = 0; i < nn; i++) {
             MNote *m = &notes[i];
             if (m->line != k) continue;
-            if (m->t0 > t) { col += emit_len (out, m->t0 - t, grid, "r", " "); col += fprintf (out, " "); }
+            if (m->t0 > t) { col += emit_span (out, t, m->t0, grid, "r", " ", spans, ns, &cur_bpm); col += fprintf (out, " "); }
             if (m->inst != cur_inst) { col += fprintf (out, "@%s ", gm_inst[m->inst].name); cur_inst = m->inst; }
             if (m->vol != cur_vol) { col += fprintf (out, "v%d ", m->vol); cur_vol = m->vol; }
             static const char *nm[12] = { "c", "c+", "d", "d+", "e", "f", "f+", "g", "g+", "a", "a+", "b" };
             int oct = m->note / 12 - 1;
-            if (oct < 0) { char tok[8]; snprintf (tok, sizeof tok, "n%d,", m->note); col += emit_len (out, m->t1 - m->t0, grid, tok, "&"); }
+            if (oct < 0) { char tok[8]; snprintf (tok, sizeof tok, "n%d,", m->note); col += emit_span (out, m->t0, m->t1, grid, tok, "&", spans, ns, &cur_bpm); }
             else {
                 if (oct != cur_oct) { col += fprintf (out, "o%d ", oct); cur_oct = oct; }
-                col += emit_len (out, m->t1 - m->t0, grid, nm[m->note % 12], "&");
+                col += emit_span (out, m->t0, m->t1, grid, nm[m->note % 12], "&", spans, ns, &cur_bpm);
             }
             col += fprintf (out, " ");
             t = m->t1;
             if (col > 100) { fprintf (out, "\n  %d: ", k + 1); col = 5; }
         }
-        if (song_end > t) emit_len (out, song_end - t, grid, "r", " ");
+        if (song_end > t) emit_span (out, t, song_end, grid, "r", " ", spans, ns, &cur_bpm);
         fprintf (out, "\n");
     }
     fprintf (out, "end\n");
     free (notes);
     free (ctl);
+    free (tempos);
+    free (spans);
     return true;
 }
 
