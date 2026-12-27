@@ -141,7 +141,7 @@ if(MSVC OR NOT V32LUA_HAVE_UNISTD_H OR NOT V32LUA_HAVE_STRINGS_H)
     message(FATAL_ERROR
         "v32lua: needs a GCC- or Clang-style toolchain with a POSIX-style C "
         "library (<unistd.h>, <strings.h>, GNU assembler syntax). On "
-        "Windows, build with MSYS2 + MinGW-w64, e.g. from a MINGW64 shell:\n"
+        "Windows, build with MSYS2 + MinGW-w64, e.g. from a UCRT64 shell:\n"
         "    cmake -S . -B build -G \"MSYS Makefiles\"")
 endif()
 
@@ -151,7 +151,7 @@ endif()
 if(TARGET_OS STREQUAL "windows" AND TARGET_BITS STREQUAL "32")
     message(FATAL_ERROR
         "v32lua: 32-bit Windows builds are not supported; use a 64-bit "
-        "MinGW-w64 toolchain (MSYS2's MINGW64 or UCRT64 shell).")
+        "MinGW-w64 toolchain (MSYS2's UCRT64 or CLANG64 shell).")
 endif()
 
 # ----------------------------------------------------------------------------
@@ -454,9 +454,20 @@ endif()
 #   DEFINE THE INSTALL PROCESS
 # ----------------------------------------------------------------------------
 
-install(TARGETS v32lua v32tone
-        RUNTIME DESTINATION "${V32LUA_INSTALL_BINDIR}"
-        COMPONENT binaries)
+# On Windows the DLLs the programs load from the toolchain (none when they are
+# linked -static) are installed beside them: cmake/V32WindowsRuntime.cmake.
+# CMake does not do this when cross-compiling (from Linux, say).
+if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/V32WindowsRuntime.cmake")
+    install(TARGETS v32lua v32tone
+            RUNTIME_DEPENDENCIES ${V32_WINDOWS_RUNTIME_OPTIONS}
+            RUNTIME DESTINATION "${V32LUA_INSTALL_BINDIR}"
+            COMPONENT binaries)
+else()
+    install(TARGETS v32lua v32tone
+            RUNTIME DESTINATION "${V32LUA_INSTALL_BINDIR}"
+            COMPONENT binaries)
+endif()
 
 # On Unix-like systems the manual page is installed gzipped (v32lua.1.gz),
 # as man-db and the distributions' packaging expect; Windows has no man(1),

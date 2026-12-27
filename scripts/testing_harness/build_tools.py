@@ -21,8 +21,9 @@ C:\\utils\\vircon32\\devtools.
 After building, a smoke test compiles a tiny PICO-8 cart with v32lua, assembles and packs
 it with the DevTools, and runs it on v32orun.
 
-Needs MSYS2 (C:\\msys64) with the mingw64 gcc/g++/make:
-  pacman -S mingw-w64-x86_64-gcc mingw-w64-x86_64-make
+Needs MSYS2 (C:\\msys64) with the UCRT64 gcc/g++/make (MSYS2 is phasing out MINGW64,
+whose C:\\msys64\\mingw64 is still used if there is no UCRT64 gcc):
+  pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-make
 v32lua's Makefile also uses sed / uname, which come from MSYS2's own C:\\msys64\\usr\\bin.
 
 Usage:
@@ -53,14 +54,18 @@ TEST_CART = "pico-8 cartridge // http://www.pico-8.com\nversion 41\n__lua__\n-- 
 
 
 def msys_paths():
-    """[mingw64\\bin, usr\\bin] that exist: gcc/g++/mingw32-make, and the sed/uname/sh
+    """[ucrt64\\bin (else mingw64\\bin), usr\\bin] that exist: gcc/g++/mingw32-make, and the sed/uname/sh
     v32lua's Makefile runs. The PATH's gcc wins over C:\\msys64."""
     out = []
     gcc = shutil.which("gcc")
     if gcc:
         out.append(os.path.dirname(gcc))
-    elif IS_WINDOWS and os.path.isfile(r"C:\msys64\mingw64\bin\gcc.exe"):
-        out.append(r"C:\msys64\mingw64\bin")
+    elif IS_WINDOWS:
+        for env in ("ucrt64", "mingw64"):
+            d = "C:\\msys64\\%s\\bin" % env
+            if os.path.isfile(os.path.join(d, "gcc.exe")):
+                out.append(d)
+                break
     if IS_WINDOWS and os.path.isdir(r"C:\msys64\usr\bin"):
         out.append(r"C:\msys64\usr\bin")
     return out
@@ -119,7 +124,7 @@ def build_v32lua(args, env):
         return False
     make = shutil.which("mingw32-make", path=env["PATH"]) or shutil.which("make", path=env["PATH"])
     if not make:
-        bad("mingw32-make / make not found (pacman -S mingw-w64-x86_64-make)")
+        bad("mingw32-make / make not found (pacman -S mingw-w64-ucrt-x86_64-make)")
         return False
     code, out = run([make, "CC=gcc"], src, env)
     if code != 0 or not os.path.isfile(exe):
@@ -180,7 +185,7 @@ def build_runner(args, env, cs):
         fh.write(cpu)
     gxx = shutil.which("g++", path=env["PATH"])
     if not gxx:
-        bad("g++ not found (pacman -S mingw-w64-x86_64-gcc)")
+        bad("g++ not found (pacman -S mingw-w64-ucrt-x86_64-gcc)")
         return False
     others = sorted(os.path.join(cl, f) for f in os.listdir(cl) if f.endswith(".cpp") and f != "V32CPUProcessors.cpp")
     cmd = [gxx, "-std=c++17", "-O2", "-w", "-I" + cl, "-I" + os.path.join(cs, "DesktopEmulator"),
@@ -270,7 +275,7 @@ def check(args):
          "screenshot_v32.py, test_v32.py -blank, site covers: pip install -r requirements.txt")
     paths = msys_paths()
     gcc = next((p for p in paths if os.path.isfile(os.path.join(p, "gcc" + EXE))), "")
-    line(bool(gcc), "gcc", gcc, "needed to compile: install MSYS2 mingw64")
+    line(bool(gcc), "gcc", gcc, "needed to compile: install MSYS2 ucrt64")
     return not missing_required
 
 
@@ -308,7 +313,7 @@ def main():
     paths = msys_paths()
     if not paths or not any(os.path.isfile(os.path.join(p, "gcc" + EXE)) for p in paths):
         bad("gcc not found: install MSYS2 (https://www.msys2.org) and run "
-            "pacman -S mingw-w64-x86_64-gcc mingw-w64-x86_64-make")
+            "pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-make")
         return 1
     env = tool_env(paths)
     want = args.only or ["v32lua", "v32orun"]
