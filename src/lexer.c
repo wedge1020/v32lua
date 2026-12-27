@@ -1,6 +1,6 @@
-#line 1 "lexer.c"
+#line 2 "lexer.c"
 
-#line 3 "lexer.c"
+#line 4 "lexer.c"
 
 #define  YY_INT_ALIGNED short int
 
@@ -799,11 +799,11 @@ static int compound_assign_token (NodeType op)
     yylval.number_val = (double) op;
     return TOKEN_COMPOUND_ASSIGN;
 }
-#line 802 "lexer.c"
+#line 803 "lexer.c"
 /* Add these options to disable the unused functions */
 #define YY_NO_INPUT 1
 
-#line 806 "lexer.c"
+#line 807 "lexer.c"
 
 #define INITIAL 0
 #define LONGCOMMENT 1
@@ -1022,7 +1022,7 @@ YY_DECL
 #line 109 "lexer.l"
 
 
-#line 1025 "lexer.c"
+#line 1026 "lexer.c"
 
 	while ( /*CONSTCOND*/1 )		/* loops until end-of-file is reached */
 		{
@@ -1858,7 +1858,7 @@ YY_RULE_SETUP
 #line 443 "lexer.l"
 ECHO;
 	YY_BREAK
-#line 1861 "lexer.c"
+#line 1862 "lexer.c"
 case YY_STATE_EOF(INITIAL):
 	yyterminate();
 

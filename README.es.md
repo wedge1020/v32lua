@@ -157,7 +157,7 @@ encuentran (`-DV32LUA_REGENERATE_PARSER=OFF` los omite); si no, se
 compilan tal cual `src/parser.c`, `inc/parser.h` y `src/lexer.c`, ya
 generados, así que una compilación normal solo necesita un compilador de
 C y CMake 3.13+. En **Windows**, compila con MinGW-w64 de 64 bits (por
-ejemplo desde una terminal MINGW64 de MSYS2, `cmake -S . -B build -G
+ejemplo desde una terminal UCRT64 de MSYS2, `cmake -S . -B build -G
 "MSYS Makefiles"`); MSVC no está soportado.
 `cpack --config build/CPackConfig.cmake` genera un `.tar.gz` (más `.deb` /
 `.rpm` donde haya `dpkg-deb` / `rpmbuild`), o un `.zip` en Windows.

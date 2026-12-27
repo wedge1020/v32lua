@@ -1,4 +1,4 @@
-.TH V32LUA 1 "December 2026" "v32lua 20261226-dev" "User Commands"
+.TH V32LUA 1 "December 2026" "v32lua 20261227-dev" "User Commands"
 .SH NAME
 v32lua \- compile a subset of Lua to Vircon32 assembly and cartridge XML
 .SH SYNOPSIS
@@ -428,6 +428,51 @@ hint
 .RB ( off
 or
 .BR on ).
+.TP
+.B \-\-tic80\-commit
+TIC-80: queue the drawing calls while
+.B TIC()
+runs and draw them in one burst when it returns, so a
+.B TIC()
+that spans several frames does not flicker (the previous complete frame stays on screen).
+.TP
+.BI \-\-bdr\-step " n"
+TIC-80: call
+.B BDR(row)
+on every
+.IR n th
+screen row only (default 1, every row); the palette it set stays for the rows between. Same as
+.BR \-\-#bdr\-step .
+.TP
+.BI \-\-skip\-fn " names"
+Compile the named functions (comma separated, repeatable) with an empty body: they still exist and return nil. For work a target cannot show anyway (a software synth). Same as
+.BR \-\-#skip\-fn .
+.TP
+.BI \-\-hook\-fn " fn=hook"
+At the top of function
+.I fn
+call
+.IR hook (fn's
+parameters); when the hook returns true,
+.IR fn 's
+own body is skipped. Repeatable, comma separated. Same as
+.BR \-\-#hook\-fn .
+.TP
+.B \-\-no\-direct\-calls
+Call named functions through
+.B __builtin_exec
+as before instead of directly (a debugging switch).
+.TP
+.B \-\-no\-inline
+Never expand a call of a tiny
+.B return
+.I expr
+function in place.
+.TP
+.B \-\-no\-hints
+Leave the
+.B ;@
+compiler hints for v32opt out of the assembly.
 .TP
 .B \-\-no\-runtime\-trim
 Keep the whole runtime library in the output. By default the compiler keeps
@@ -989,7 +1034,6 @@ together with
 the assembler gets
 .BR "\-b \-g program" .
 .SS "Makefile, other media formats and messages"
-.PP
 The following works the same way in the build scripts of v32as, v32cc, v32c++ and v32lua.
 .IP \(bu 2
 \fBWhich scripts.\fR \fB\-\-build\-scripts=sh,bat,make\fR takes any of the three. \fBsh,bat\fR are written by default. \fB\-\-build\-script\-dir=DIR\fR (or \fB\-\-build\-script\-dir DIR\fR) puts them elsewhere. \fB\-\-title\-opt\fR is accepted as well as \fB\-\-titleopt\fR. \fB\-MD\fR / \fB\-MF FILE\fR write a make dependency file.

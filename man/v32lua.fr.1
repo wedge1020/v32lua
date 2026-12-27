@@ -1,4 +1,4 @@
-.TH V32LUA 1 "décembre 2026" "v32lua 20261226-dev" "Commandes utilisateur"
+.TH V32LUA 1 "décembre 2026" "v32lua 20261227-dev" "Commandes utilisateur"
 .SH NOM
 v32lua \- compile un sous-ensemble de Lua en assembleur Vircon32 et en XML de cartouche
 .SH SYNOPSIS
@@ -427,6 +427,50 @@ lieu de dessiner les panneaux lat\('eraux. Prend le pas sur une indication
 .RB ( off
 ou
 .BR on ).
+.TP
+.B \-\-tic80\-commit
+TIC-80 : met en file les appels de dessin pendant que
+.B TIC()
+s'ex\('ecute et les dessine d'un coup \(`a son retour, pour qu'un
+.B TIC()
+qui dure plusieurs images ne scintille pas (la derni\(`ere image compl\(`ete reste \(`a l'\('ecran).
+.TP
+.BI \-\-bdr\-step " n"
+TIC-80 : n'appelle
+.B BDR(ligne)
+que sur une ligne de l'\('ecran sur
+.I n
+(1 par d\('efaut, toutes) ; la palette qu'il a d\('efinie reste pour les lignes interm\('ediaires. Comme
+.BR \-\-#bdr\-step .
+.TP
+.BI \-\-skip\-fn " noms"
+Compile les fonctions nomm\('ees (s\('epar\('ees par des virgules, r\('ep\('etable) avec un corps vide : elles existent toujours et renvoient nil. Pour un travail que la cible ne peut de toute fa\(,con pas montrer (un synth\('etiseur logiciel). Comme
+.BR \-\-#skip\-fn .
+.TP
+.BI \-\-hook\-fn " fn=crochet"
+Au d\('ebut de la fonction
+.I fn
+appelle
+.IR crochet (les
+param\(`etres de fn) ; si le crochet renvoie true, le corps de
+.I fn
+est saut\('e. R\('ep\('etable, s\('epar\('e par des virgules. Comme
+.BR \-\-#hook\-fn .
+.TP
+.B \-\-no\-direct\-calls
+Appelle les fonctions nomm\('ees par
+.B __builtin_exec
+comme avant, au lieu de directement (une option de d\('ebogage).
+.TP
+.B \-\-no\-inline
+Ne d\('eveloppe jamais sur place l'appel d'une petite fonction
+.B return
+.IR expr .
+.TP
+.B \-\-no\-hints
+Laisse hors de l'assembleur les indications
+.B ;@
+que le compilateur \('ecrit pour v32opt.
 .TP
 .B \-\-no\-runtime\-trim
 Garde toute la biblioth\(`eque du runtime dans la sortie. Par d\('efaut, le
@@ -1004,7 +1048,6 @@ avec
 l'assembleur re\(,coit
 .BR "\-b \-g program" .
 .SS "Makefile, autres formats multimédia et messages"
-.PP
 Ce qui suit fonctionne de la même façon dans les scripts de construction de v32as, v32cc, v32c++ et v32lua.
 .IP \(bu 2
 \fBQuels scripts.\fR \fB\-\-build\-scripts=sh,bat,make\fR accepte n'importe lesquels des trois. \fBsh,bat\fR sont écrits par défaut. \fB\-\-build\-script\-dir=DIR\fR (ou \fB\-\-build\-script\-dir DIR\fR) les place ailleurs. \fB\-\-title\-opt\fR est accepté comme \fB\-\-titleopt\fR. \fB\-MD\fR / \fB\-MF FICHIER\fR écrivent un fichier de dépendances pour make.

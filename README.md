@@ -149,7 +149,7 @@ running them is `make tests`' job. flex and bison are used when found
 already-generated `src/parser.c`, `inc/parser.h` and `src/lexer.c` are
 compiled as they are, so a plain build needs only a C compiler and CMake
 3.13+. On **Windows**, build with 64-bit MinGW-w64 (for example from an
-MSYS2 MINGW64 shell, `cmake -S . -B build -G "MSYS Makefiles"`); MSVC
+MSYS2 UCRT64 shell, `cmake -S . -B build -G "MSYS Makefiles"`); MSVC
 isn't supported. `cpack --config build/CPackConfig.cmake` makes a
 `.tar.gz` (plus `.deb` / `.rpm` where `dpkg-deb` / `rpmbuild` are
 available), or a `.zip` on Windows.

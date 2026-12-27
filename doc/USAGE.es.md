@@ -49,6 +49,10 @@ Ejecuta `v32lua --help` para ver todas las opciones; las más comunes:
 | `--xml-preserve-paths` | Conserva en el XML las rutas de `--#texture`/`--#sound` tal como se escribieron y escribe el XML en la carpeta del proyecto, junto al fuente o en su directorio padre cuando el fuente está en `src/` y la salida en una hermana como `obj/` ([sección 3](#3-el-xml-del-cartucho)). |
 | `--keyboard 0-3` | Puerto de mando de un teclado v32kbd (`key()`, `keyp()`, `kbd.*`); 2 por defecto. Necesita un dispositivo v32io (ver abajo). |
 | `--mouse 0-3` | Puerto de mando de un ratón v32mouse (`mouse()`, `mouse.*`, `stat(32..34)` de PICO-8); 3 por defecto. Necesita un dispositivo v32io (ver abajo). |
+| `--tic80-commit` | TIC-80: pone en cola las llamadas de dibujo mientras `TIC()` se ejecuta y las dibuja de una vez al terminar, para que un `TIC()` lento no parpadee ([TIC80.md](TIC80.md#flicker---tic80-commit)). |
+| `--bdr-step N`, `--skip-fn NOMBRES`, `--hook-fn FN=GANCHO` | TIC-80: llama a `BDR` solo en una de cada N filas; compila funciones con el cuerpo vacío; llama a un gancho al principio de una función. Igual que las pistas `--#` ([TIC80.md](TIC80.md)). |
+| `--no-direct-calls`, `--no-inline` | Opciones de depuración: llama a las funciones con nombre a través de `__builtin_exec` como antes; no expande nunca en su sitio una función diminuta `return <expr>`. |
+| `--no-hints` | Deja fuera del `.asm` las pistas `;@` para v32opt ([HINTS.md](HINTS.md)). |
 | `--no-runtime-trim` | Conserva toda la biblioteca del runtime en el `.asm`. Por defecto solo se conservan las rutinas y datos del runtime que el programa puede alcanzar ([abajo](#qué-añade-el-runtime)). |
 | `--runtime-trim-stats` | Muestra en stderr cuánto del runtime se conservó. |
 | `--version`, `--help` | Versión, uso. |

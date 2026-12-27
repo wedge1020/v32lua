@@ -1,4 +1,4 @@
-.TH V32LUA 1 "diciembre de 2026" "v32lua 20261226-dev" "Comandos de usuario"
+.TH V32LUA 1 "diciembre de 2026" "v32lua 20261227-dev" "Comandos de usuario"
 .SH NOMBRE
 v32lua \- compila un subconjunto de Lua a ensamblador de Vircon32 y XML de cartucho
 .SH SINOPSIS
@@ -425,6 +425,50 @@ dibujar los paneles laterales. Prevalece sobre una indicaci\('on
 .RB ( off
 u
 .BR on ).
+.TP
+.B \-\-tic80\-commit
+TIC-80: pone en cola las llamadas de dibujo mientras
+.B TIC()
+se ejecuta y las dibuja de una vez cuando termina, para que un
+.B TIC()
+que dura varios fotogramas no parpadee (el \('ultimo fotograma completo sigue en pantalla).
+.TP
+.BI \-\-bdr\-step " n"
+TIC-80: llama a
+.B BDR(fila)
+solo en una de cada
+.I n
+filas de la pantalla (por defecto 1, todas); la paleta que fij\('o se mantiene en las filas intermedias. Igual que
+.BR \-\-#bdr\-step .
+.TP
+.BI \-\-skip\-fn " nombres"
+Compila las funciones nombradas (separadas por comas, repetible) con el cuerpo vac\('io: siguen existiendo y devuelven nil. Para trabajo que el destino no puede mostrar de todos modos (un sintetizador por software). Igual que
+.BR \-\-#skip\-fn .
+.TP
+.BI \-\-hook\-fn " fn=gancho"
+Al principio de la funci\('on
+.I fn
+llama a
+.IR gancho (los
+par\('ametros de fn); si el gancho devuelve true, el cuerpo de
+.I fn
+no se ejecuta. Repetible, separado por comas. Igual que
+.BR \-\-#hook\-fn .
+.TP
+.B \-\-no\-direct\-calls
+Llama a las funciones con nombre a trav\('es de
+.B __builtin_exec
+como antes, en lugar de directamente (una opci\('on de depuraci\('on).
+.TP
+.B \-\-no\-inline
+No expande nunca en su sitio la llamada a una funci\('on diminuta
+.B return
+.IR expr .
+.TP
+.B \-\-no\-hints
+Deja fuera del ensamblador las pistas
+.B ;@
+que el compilador escribe para v32opt.
 .TP
 .B \-\-no\-runtime\-trim
 Conserva toda la biblioteca del runtime en la salida. Por defecto el
@@ -996,7 +1040,6 @@ junto con
 el ensamblador recibe
 .BR "\-b \-g program" .
 .SS "Makefile, otros formatos multimedia y mensajes"
-.PP
 Lo siguiente funciona igual en los scripts de construcción de v32as, v32cc, v32c++ y v32lua.
 .IP \(bu 2
 \fBQué scripts.\fR \fB\-\-build\-scripts=sh,bat,make\fR admite cualquiera de los tres. Por defecto se escriben \fBsh,bat\fR. \fB\-\-build\-script\-dir=DIR\fR (o \fB\-\-build\-script\-dir DIR\fR) los pone en otro sitio. Se acepta \fB\-\-title\-opt\fR además de \fB\-\-titleopt\fR. \fB\-MD\fR / \fB\-MF FICHERO\fR escriben un fichero de dependencias para make.

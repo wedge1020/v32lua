@@ -1,5 +1,12 @@
 # Changelog
 
+## 20261227-dev
+- **Docs: seven options were only in `--help`**: `--tic80-commit`, `--bdr-step`, `--skip-fn`, `--hook-fn`, `--no-direct-calls`,
+  `--no-inline` and `--no-hints` are in the man page and in `doc/USAGE.md` now (English, Spanish, French). The man pages lose a
+  `.PP` after `.SS` that mandoc warned about.
+- Docs: Windows builds name MSYS2's UCRT64 shell (README, `scripts/testing_harness/README.md`), as MSYS2 is phasing out
+  MINGW64.
+
 ## 20261226-dev
 - **`v32tone midi`: tempo changes are kept.** The import used the first tempo of a file for the whole song. Now each line of the song has `t` commands
   at the places where the MIDI file changes, on the grid and in whole BPM; a note or rest that goes on over a change is tied (`c4& t90 c8`). Before

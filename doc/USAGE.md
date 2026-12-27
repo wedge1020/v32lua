@@ -48,6 +48,10 @@ Run `v32lua --help` for every option; the common ones:
 | `--xml-preserve-paths` | Keep the `--#texture`/`--#sound` paths in the XML as written and write the XML in the project folder, beside the source or in its parent when the source is in `src/` and the output in a sibling like `obj/` ([section 3](#3-the-cartridge-xml)). |
 | `--keyboard 0-3` | Gamepad port of a v32kbd keyboard (`key()`, `keyp()`, `kbd.*`); default 2. Needs a v32io device (below). |
 | `--mouse 0-3` | Gamepad port of a v32mouse mouse (`mouse()`, `mouse.*`, PICO-8 `stat(32..34)`); default 3. Needs a v32io device (below). |
+| `--tic80-commit` | TIC-80: queue the drawing calls while `TIC()` runs and draw them in one burst when it returns, so a slow `TIC()` does not flicker ([TIC80.md](TIC80.md#flicker---tic80-commit)). |
+| `--bdr-step N`, `--skip-fn NAMES`, `--hook-fn FN=HOOK` | TIC-80: call `BDR` on every Nth row only; compile functions with an empty body; call a hook at the top of a function. Same as the `--#` hints ([TIC80.md](TIC80.md)). |
+| `--no-direct-calls`, `--no-inline` | Debugging switches: call named functions through `__builtin_exec` as before; never expand a tiny `return <expr>` function in place. |
+| `--no-hints` | Leave the `;@` hints for v32opt out of the `.asm` ([HINTS.md](HINTS.md)). |
 | `--no-runtime-trim` | Keep the whole runtime library in the `.asm`. By default only the runtime routines and data the program can reach are kept ([below](#what-the-runtime-adds)). |
 | `--runtime-trim-stats` | Print on stderr how much of the runtime was kept. |
 | `--version`, `--help` | Version, usage. |

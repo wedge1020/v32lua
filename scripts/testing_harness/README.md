@@ -44,7 +44,7 @@ python -m http.server 8000 --directory site      # then open http://localhost:80
 |---|---|---|
 | Python 3.8+ | all scripts | |
 | Pillow (`pip install -r requirements.txt`) | `screenshot_v32.py` (required), `test_v32.py -blank`, `make_site_v32.py` covers | |
-| MSYS2 (`C:\msys64`) with mingw64 gcc, g++ and make | compiling the tools below | `pacman -S mingw-w64-x86_64-gcc mingw-w64-x86_64-make` in an MSYS2 shell |
+| MSYS2 (`C:\msys64`) with the UCRT64 gcc, g++ and make | compiling the tools below | `pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-make` in an MSYS2 shell (`build_tools.py` falls back to `C:\msys64\mingw64` when there is no UCRT64 gcc; MSYS2 is phasing MINGW64 out) |
 | Git checkouts in `C:\github` | the tools below | `v32lua`, `v32sim`, `ComputerSoftware` (official Vircon32 sources), `vircon32_games` (web emulator) |
 
 ### Prebuilt tools
@@ -106,7 +106,7 @@ the old runtime's bugs.
 The manual steps below do the same thing.
 
 **v32lua** needs  make's shell tools  (`sed`, `uname`),  so run it  in an
-**MSYS2 MinGW64** shell:
+**MSYS2 UCRT64** shell:
 
 ```
 cd /c/github/v32lua
@@ -114,7 +114,7 @@ mingw32-make CC=gcc            # -> bin/v32lua.exe
 ```
 
 From cmd or  PowerShell, put both MSYS2 folders on  the PATH first: `set 
-PATH=C:\msys64\mingw64\bin;C:\msys64\usr\bin;%PATH%`.                    
+PATH=C:\msys64\ucrt64\bin;C:\msys64\usr\bin;%PATH%`.                    
 
 **v32orun** is v32sim's headless runner (the one runner for tests, profiling and headless
 runs; v32lua no longer has its own `v32run`, and `v32bench` is its `-b` option, which prints the
