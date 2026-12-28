@@ -234,9 +234,17 @@ bool emit_vircon32_memcard_write (ASTNode *val_node, ASTNode *pos_node, int dest
     register_pinned[val_reg] = 1;
     generate_asm(val_node, val_reg);
 
+    // Pinning keeps the allocator away from val_reg, but not a routine that the
+    // position CALLs (a function, string arithmetic, a table read): it uses the
+    // registers as it likes. So the value waits on the stack, unless the
+    // position is a plain variable, which is only a MOV.
+    bool spill = !expr_is_simple_load(pos_node);
+    if (spill) emit_asm("PUSH R%d ; spill value (the position may CALL)", val_reg);
+
     int addr_reg = allocate_register();
     register_pinned[addr_reg] = 1;
     generate_asm(pos_node, addr_reg);
+    if (spill) emit_asm("POP  R%d ; reload value", val_reg);
     if (!g_int_mode) emit_asm("CFI  R%d ; Lua float position -> hardware integer", addr_reg);
     emit_asm("IADD R%d, VIRCON32_MEMCARD_DATA_BASE", addr_reg);
 

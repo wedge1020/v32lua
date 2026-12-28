@@ -1,5 +1,8 @@
 # Changelog
 
+## 20261228-dev
+- **Fix: `memcard.save(value, position)` and `memcard[position] = value` wrote something else when the position contained a call**, as in `memcard.save(stars, slot(level))`. The value waited in a register while the position was worked out, and the called function used that register. In float and integer mode, since the memory card API began. The value waits on the stack now. A position that is a number or a plain variable gives the same assembly as before; any other costs two instructions more (`PUSH`, `POP`). Reading was right all along. What an older cartridge wrote wrongly stays on the card until the program writes there again. `src/intrinsics/memcard.c`. Tests: `testing/api/11_memcard_computed_position.lua`, `testing/intmode/10_int_memcard_position.lua`.
+
 ## 20261227-dev
 - **Docs: seven options were only in `--help`**: `--tic80-commit`, `--bdr-step`, `--skip-fn`, `--hook-fn`, `--no-direct-calls`,
   `--no-inline` and `--no-hints` are in the man page and in `doc/USAGE.md` now (English, Spanish, French). The man pages lose a
