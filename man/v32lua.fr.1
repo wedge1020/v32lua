@@ -1,4 +1,4 @@
-.TH V32LUA 1 "décembre 2026" "v32lua 20261228-dev" "Commandes utilisateur"
+.TH V32LUA 1 "décembre 2026" "v32lua 20261229-dev" "Commandes utilisateur"
 .SH NOM
 v32lua \- compile un sous-ensemble de Lua en assembleur Vircon32 et en XML de cartouche
 .SH SYNOPSIS
@@ -860,7 +860,12 @@ Ce peut aussi \(^etre une carte Tiled,
 .RI [ \(dqCalque\(dq ]:
 un calque (sans nom, le premier), num\('erot\('e comme le fait tiled2vircon
 (une case vide et la premi\(`ere tuile valent 0 ; les marques de retournement
-sont abandonn\('ees avec un avertissement).
+sont abandonn\('ees avec un avertissement),
+ou un fichier de tiled2vircon,
+.BI \(dq fichier.vmap \(dq
+.IR LARGEUR " [" HAUTEUR ]\~:
+la taille est en tuiles, et la largeur est obligatoire, car le fichier ne la
+contient pas.
 .IR NOM _WIDTH
 et
 .IR NOM _HEIGHT

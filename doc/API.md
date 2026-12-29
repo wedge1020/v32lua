@@ -1549,7 +1549,7 @@ assumes) is a GPU region id, ready to hand to `spr()`.
 
 This format is deliberately plain enough that Tiled's **Export As... CSV**
 (per-layer) output can be used directly with no conversion step. A `.tmx`
-can also be named directly, as below.
+or a `.vmap` can also be named directly, as below.
 
 **Tiled maps (.tmx)**
 
@@ -1581,12 +1581,35 @@ file or layer (the message lists the layers there are) stops the compile. The
 path follows the same rule as for `.csv`, and the file is listed in `-MD` /
 `-MF` dependency files.
 
+**Maps converted by tiled2vircon (.vmap)**
+
+```lua
+--#tilemap GROUND "ground.vmap" 40      -- 40 tiles wide
+--#tilemap WALLS  "walls.vmap" 40 30    -- 40 x 30, checked
+```
+
+`tiled2vircon level.tmx` writes one `.vmap` for each layer, named after the
+layer, in the current directory (or in the `-o` folder). A `.vmap` is only the
+tile numbers, one little-endian 32-bit word each, row by row: **it does not say
+how wide the map is, so the hint must**, in tiles. The height is worked out, or
+checked if you give it. The compile stops when the width is missing (the
+message says how many tiles the file has) or the tiles don't fill the size.
+A wrong width that happens to divide the number of tiles can't be noticed and
+gives a skewed map; giving the height too catches that.
+
+The numbers are the same as from the `.tmx`, so an empty place is 0 here too.
+Two things differ, both because of `tiled2vircon`: a tile flipped horizontally
+in Tiled is already 0 in the file (other flip marks are dropped with a
+warning), and its map must have CSV as its Tile Layer Format. Run
+`tiled2vircon` before `v32lua`: the compiler reads the file, and does not make
+it. If you have the `.tmx`, naming that instead saves the step.
+
 **Size constants**
 
 Each `--#tilemap NAME` gives the program `NAME_WIDTH` and `NAME_HEIGHT` (the
 size in tiles); a `.tmx` also gives `NAME_TILE_WIDTH` and `NAME_TILE_HEIGHT`
-(the size of a tile in pixels; a `.csv` does not say, so those two are not
-set). They are globals holding numbers, set before the first statement runs.
+(the size of a tile in pixels; a `.csv` or `.vmap` does not say, so those two
+are not set). They are globals holding numbers, set before the first statement runs.
 Don't assign to them; a name your program assigns at top level, or declares as
 a function, is left to the program.
 

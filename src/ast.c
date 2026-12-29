@@ -253,6 +253,47 @@ static char *tilemap_hint_layer (const char *raw_hint, const char *name)
     return layer;
 }
 
+// The WIDTH [HEIGHT] after a .vmap path, in tiles; 0 for one that is not there
+// (a "--" comment may follow). Anything else there is an error.
+static void tilemap_hint_size (const char *raw_hint, const char *name, int *width, int *height)
+{
+    const char *p = strchr (strchr (raw_hint, '"') + 1, '"') + 1;   // past the path
+    int        *size[2] = { width, height };
+    int         i = 0;
+
+    *width = *height = 0;
+    for (;; i++) {
+        while (isspace ((unsigned char) *p)) p++;
+        if (*p == '\0' || strncmp (p, "--", 2) == 0) return;
+
+        long value = 0;
+        const char *from = p;
+        while (isdigit ((unsigned char) *p)) {
+            if (value <= 0x100000) value = value * 10 + (*p - '0');
+            p++;
+        }
+        bool ends = *p == '\0' || isspace ((unsigned char) *p) || strncmp (p, "--", 2) == 0;
+        if (i == 2 || p == from || !ends || value < 1 || value > 0x100000) {
+            compiler_error (ERR_SEMANTIC, yylineno,
+                "--#tilemap '%s': after a .vmap path goes the size of the map in tiles, as one or two "
+                "whole numbers above 0: --#tilemap %s \"ground.vmap\" WIDTH [HEIGHT] (got '--#%s')",
+                name, name, raw_hint);
+        }
+        *size[i] = (int) value;
+    }
+}
+
+// True when `path` ends in `extension` (".tmx"), in upper or lower case.
+static bool path_has_extension (const char *path, const char *extension)
+{
+    size_t n = strlen (path), e = strlen (extension);
+    if (n <= e) return false;
+    for (size_t i = 0; i < e; i++) {
+        if (tolower ((unsigned char) path[n - e + i]) != extension[i]) return false;
+    }
+    return true;
+}
+
 ASTNode *make_node_cart_hint (const char *raw_hint)
 {
     ASTNode* node = make_node(NODE_CART_HINT);
@@ -499,13 +540,15 @@ ASTNode *make_node_cart_hint (const char *raw_hint)
             }
         }
 
-        size_t len = strlen (param2);
         TilemapAsset *asset;
-        if (len > 4 && param2[len - 4] == '.' && tolower ((unsigned char) param2[len - 3]) == 't' &&
-            tolower ((unsigned char) param2[len - 2]) == 'm' && tolower ((unsigned char) param2[len - 1]) == 'x') {
+        if (path_has_extension (param2, ".tmx")) {
             char *layer = tilemap_hint_layer (raw_hint, param1);
             asset = parse_tilemap_tmx (param2, param1, layer, yylineno);
             free (layer);
+        } else if (path_has_extension (param2, ".vmap")) {
+            int width, height;
+            tilemap_hint_size (raw_hint, param1, &width, &height);
+            asset = parse_tilemap_vmap (param2, param1, width, height, yylineno);
         } else {
             asset = parse_tilemap_csv (param2, param1, yylineno);
         }

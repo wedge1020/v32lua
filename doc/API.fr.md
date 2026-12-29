@@ -1682,8 +1682,8 @@ identifiant de région GPU, prêt à être transmis à `spr()`.
 
 Ce format est délibérément assez simple pour que la sortie **Export
 As... CSV** (par calque) de Tiled puisse être utilisée directement sans
-étape de conversion. On peut aussi nommer directement un `.tmx`, comme
-expliqué ci-dessous.
+étape de conversion. On peut aussi nommer directement un `.tmx` ou un
+`.vmap`, comme expliqué ci-dessous.
 
 **Cartes Tiled (.tmx)**
 
@@ -1718,12 +1718,37 @@ les calques présents) arrêtent la compilation. Le chemin suit la même règle
 que pour le `.csv`, et le fichier figure dans les fichiers de dépendances de
 `-MD` / `-MF`.
 
+**Cartes converties par tiled2vircon (.vmap)**
+
+```lua
+--#tilemap GROUND "ground.vmap" 40      -- 40 tuiles de large
+--#tilemap WALLS  "walls.vmap" 40 30    -- 40 x 30, vérifié
+```
+
+`tiled2vircon level.tmx` écrit un `.vmap` par calque, au nom du calque, dans le
+répertoire courant (ou dans le dossier de `-o`). Un `.vmap` ne contient que les
+numéros des tuiles, un mot de 32 bits (little-endian) chacun, ligne par ligne :
+**il ne dit pas la largeur de la carte, l'indice doit donc la donner**, en
+tuiles. La hauteur est calculée, ou vérifiée si vous la donnez. La compilation
+s'arrête si la largeur manque (le message dit combien de tuiles contient le
+fichier) ou si les tuiles ne remplissent pas cette taille. Une largeur fausse
+qui divise le nombre de tuiles ne peut pas être remarquée et donne une carte
+décalée ; donner aussi la hauteur permet de la détecter.
+
+Les nombres sont les mêmes que ceux du `.tmx`, une case vide vaut donc 0 ici
+aussi. Deux différences viennent de `tiled2vircon` : une tuile retournée
+horizontalement dans Tiled vaut déjà 0 dans le fichier (les autres marques de
+retournement sont abandonnées avec un avertissement), et sa carte doit avoir CSV
+comme format de calque (Tile Layer Format). Lancez `tiled2vircon` avant
+`v32lua` : le compilateur lit le fichier, il ne le crée pas. Si vous avez le
+`.tmx`, le nommer directement évite cette étape.
+
 **Constantes de taille**
 
 Chaque `--#tilemap NOM` donne au programme `NOM_WIDTH` et `NOM_HEIGHT` (la
 taille en tuiles) ; un `.tmx` donne aussi `NOM_TILE_WIDTH` et
-`NOM_TILE_HEIGHT` (la taille d'une tuile en pixels ; un `.csv` ne la dit pas,
-ces deux-là ne sont donc pas définies). Ce sont des globales contenant un
+`NOM_TILE_HEIGHT` (la taille d'une tuile en pixels ; un `.csv` ou
+`.vmap` ne la dit pas, ces deux-là ne sont donc pas définies). Ce sont des globales contenant un
 nombre, affectées avant la première instruction. N'y affectez rien ; un nom que
 votre programme affecte au niveau principal, ou déclare comme fonction, reste
 à votre programme.

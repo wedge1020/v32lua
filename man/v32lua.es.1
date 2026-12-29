@@ -1,4 +1,4 @@
-.TH V32LUA 1 "diciembre de 2026" "v32lua 20261228-dev" "Comandos de usuario"
+.TH V32LUA 1 "diciembre de 2026" "v32lua 20261229-dev" "Comandos de usuario"
 .SH NOMBRE
 v32lua \- compila un subconjunto de Lua a ensamblador de Vircon32 y XML de cartucho
 .SH SINOPSIS
@@ -853,7 +853,12 @@ Tambi\('en puede ser un mapa de Tiled,
 .RI [ \(dqCapa\(dq ]:
 una capa (sin nombre, la primera), numerada como lo hace tiled2vircon
 (un hueco vac\('io y el primer mosaico son 0; las marcas de volteo se
-descartan con un aviso).
+descartan con un aviso),
+o un fichero de tiled2vircon,
+.BI \(dq fichero.vmap \(dq
+.IR ANCHO " [" ALTO ]:
+el tama\(~no va en mosaicos, y el ancho es obligatorio, pues el fichero no lo
+contiene.
 .IR NOMBRE _WIDTH
 y
 .IR NOMBRE _HEIGHT

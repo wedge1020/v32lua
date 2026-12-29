@@ -1653,7 +1653,7 @@ listo para entregarse a `spr()`.
 Este formato es deliberadamente lo bastante simple como para que la
 salida de **Export As... CSV** (por capa) de Tiled pueda usarse
 directamente sin ningún paso de conversión. También se puede nombrar un
-`.tmx` directamente, como se explica a continuación.
+`.tmx` o un `.vmap` directamente, como se explica a continuación.
 
 **Mapas de Tiled (.tmx)**
 
@@ -1687,12 +1687,36 @@ capas que hay) detienen la compilación. La ruta sigue la misma regla que la
 del `.csv`, y el archivo figura en los ficheros de dependencias de `-MD` /
 `-MF`.
 
+**Mapas convertidos con tiled2vircon (.vmap)**
+
+```lua
+--#tilemap GROUND "ground.vmap" 40      -- 40 mosaicos de ancho
+--#tilemap WALLS  "walls.vmap" 40 30    -- 40 x 30, comprobado
+```
+
+`tiled2vircon level.tmx` escribe un `.vmap` por capa, con el nombre de la capa,
+en el directorio actual (o en la carpeta de `-o`). Un `.vmap` son solo los
+números de los mosaicos, una palabra de 32 bits (little-endian) cada uno, fila
+por fila: **no dice el ancho del mapa, así que debe decirlo la pista**, en
+mosaicos. La altura se calcula, o se comprueba si la das. La compilación se
+detiene si falta el ancho (el mensaje dice cuántos mosaicos tiene el archivo) o
+si los mosaicos no llenan ese tamaño. Un ancho equivocado que divida el número
+de mosaicos no se puede detectar y da un mapa torcido; dar también la altura lo
+descubre.
+
+Los números son los mismos que los del `.tmx`, así que un hueco vacío también
+es 0. Hay dos diferencias, ambas por `tiled2vircon`: un mosaico volteado
+horizontalmente en Tiled ya es 0 en el archivo (las demás marcas de volteo se
+descartan con un aviso), y su mapa debe tener CSV como formato de capa (Tile
+Layer Format). Ejecuta `tiled2vircon` antes que `v32lua`: el compilador lee el
+archivo, no lo crea. Si tienes el `.tmx`, nombrarlo directamente ahorra ese paso.
+
 **Constantes de tamaño**
 
 Cada `--#tilemap NOMBRE` da al programa `NOMBRE_WIDTH` y `NOMBRE_HEIGHT` (el
 tamaño en mosaicos); un `.tmx` da además `NOMBRE_TILE_WIDTH` y
-`NOMBRE_TILE_HEIGHT` (el tamaño de un mosaico en píxeles; un `.csv` no lo
-dice, así que esas dos no se definen). Son globales con un número, puestas
+`NOMBRE_TILE_HEIGHT` (el tamaño de un mosaico en píxeles; un `.csv` o
+`.vmap` no lo dice, así que esas dos no se definen). Son globales con un número, puestas
 antes de ejecutar la primera sentencia. No les asignes valores; un nombre que
 tu programa asigne en el nivel superior, o declare como función, queda para el
 programa.

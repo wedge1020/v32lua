@@ -1,5 +1,9 @@
 # Changelog
 
+## 20261229-dev
+- **`--#tilemap` reads the `.vmap` files of `tiled2vircon`: `--#tilemap NAME "ground.vmap" WIDTH [HEIGHT]`.** A `.vmap` holds only the tile numbers (one 32-bit word each), not the size, so the hint gives the width in tiles; the height is worked out, or checked if given. A missing width, a size the tiles don't fill and a file that is no `.vmap` are errors at the hint's line. The numbers are those of the same layer read from the `.tmx`; `tilemap.get/set/render`, `NAME_WIDTH` / `NAME_HEIGHT` and the `-MD` / `-MF` files work as before (no `NAME_TILE_WIDTH` / `NAME_TILE_HEIGHT`: the file does not say). `tiled2vircon` leaves Tiled's vertical and diagonal flip marks in the number; they are dropped with a warning, as for a `.tmx` (it makes 0 of a tile flipped horizontally, which cannot be undone). `src/ast.c`, `src/internals.c`. Tests: `testing/api/12_tilemap_vmap.lua`, `tests/hints/hints.sh`. Docs: API, USAGE, README, man page (en/es/fr).
+- Fix: a tile of -2147483648 in a `--#tilemap` is written as `0x80000000`; the stock assembler refuses the decimal. `src/tilemap.c`.
+
 ## 20261228-dev
 - **Fix: `memcard.save(value, position)` and `memcard[position] = value` wrote something else when the position contained a call**, as in `memcard.save(stars, slot(level))`. The value waited in a register while the position was worked out, and the called function used that register. In float and integer mode, since the memory card API began. The value waits on the stack now. A position that is a number or a plain variable gives the same assembly as before; any other costs two instructions more (`PUSH`, `POP`). Reading was right all along. What an older cartridge wrote wrongly stays on the card until the program writes there again. `src/intrinsics/memcard.c`. Tests: `testing/api/11_memcard_computed_position.lua`, `testing/intmode/10_int_memcard_position.lua`.
 

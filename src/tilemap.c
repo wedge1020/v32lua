@@ -1,4 +1,5 @@
 #include "v32lua.h"
+#include <limits.h>
 
 TilemapAsset *tilemaps_head = NULL;
 TilemapAsset *tilemaps_tail = NULL;
@@ -15,7 +16,8 @@ void emit_tilemap_rom_data (FILE *out)
         fprintf (out, "__tilemap_%s_rom:\n    integer ", t->name);
         int total = t->width * t->height;
         for (int i = 0; i < total; i++) {
-            fprintf (out, "%d", t->cells[i]);
+            if (t->cells[i] == INT_MIN) fprintf (out, "0x80000000");    // the stock assembler refuses the decimal
+            else                        fprintf (out, "%d", t->cells[i]);
             if (i < total - 1) fprintf (out, ", ");
             if ((i + 1) % 16 == 0 && i < total - 1) fprintf (out, "\n    integer ");
         }

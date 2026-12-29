@@ -100,7 +100,7 @@ archivo.
 | `--#texture NOMBRE "ruta/imagen.png"` | Añade una textura. `NOMBRE` pasa a ser una global con su número de textura (0, 1, 2, … en orden). |
 | `--#sound NOMBRE "ruta/sonido.wav"` | Añade un sonido. `NOMBRE` contiene su número de sonido (0, 1, 2, …). |
 | `--#tone NOMBRE "ruta/cancion.tone"` | Música y efectos de sonido como notas (V32SYNTH): `synth.play(NOMBRE.song)`. Ver [V32SYNTH.md](V32SYNTH.md) y [API.es.md](API.es.md#sintetizador-de-tonos-synth). El compilador escribe un pequeño `.vsnd` por forma de onda junto al ensamblador y lo añade al XML. |
-| `--#tilemap NOMBRE "ruta/mapa.csv"` | Incrusta un mapa de mosaicos en el programa; también `"ruta/mapa.tmx" ["Capa"]`, una capa de un mapa de Tiled (ver [API.es.md](API.es.md#mapa-de-mosaicos-tilemap)). La ruta es relativa a la carpeta del archivo fuente que se compila, como las rutas de texturas y sonidos (no al directorio actual). |
+| `--#tilemap NOMBRE "ruta/mapa.csv"` | Incrusta un mapa de mosaicos en el programa; también `"ruta/mapa.tmx" ["Capa"]`, una capa de un mapa de Tiled, o `"ruta/mapa.vmap" ANCHO [ALTO]`, un archivo de `tiled2vircon` (ver [API.es.md](API.es.md#mapa-de-mosaicos-tilemap)). La ruta es relativa a la carpeta del archivo fuente que se compila, como las rutas de texturas y sonidos (no al directorio actual). |
 | `--#include "archivo.lua"` | Inserta aquí otro archivo fuente. |
 | `--#api "pico8"` / `"tic80"` / `"vircon32"` | Elige la API, con los mismos valores que `--api` (`native` y `v32` también significan `vircon32`). |
 | `--#p8 "cart.p8"` | PICO-8: usa los sprites, los flags y el mapa de un archivo `.p8`. |
@@ -312,9 +312,10 @@ las opciones que diste, ensamblan (`assemble`), convierten cada `--#texture` / `
   `--xml-preserve-paths` y `-w` se repiten en la línea de `v32lua` del
   script; `-g` añade además `assemble -g program`, y `-b` (compilación de BIOS)
   también se repite y añade `assemble -b` (con ambos: `assemble -b -g program`).
-* **Los mapas de Tiled**: un `.tmx` nombrado por `--#tilemap` lo lee el
-  compilador y no necesita ningún paso en el script. `tiled2vircon` (ficheros
-  `.vmap`) no se ejecuta; añade esas líneas a tu propia copia.
+* **Los mapas de Tiled**: un `.tmx` o `.vmap` nombrado por `--#tilemap` lo
+  lee el compilador y no necesita ningún paso en el script. `tiled2vircon` no se
+  ejecuta: crea antes los ficheros `.vmap`, o añade esas líneas a tu propia
+  copia, antes de la línea de `v32lua`.
 
 `--no-build-scripts` lo desactiva todo (el valor por defecto también puede
 cambiarse en `inc/config.h`, `V32LUA_DEFAULT_BUILD_SCRIPTS`). Los Makefiles

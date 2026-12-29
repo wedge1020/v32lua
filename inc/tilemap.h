@@ -9,7 +9,7 @@ struct tilemap_asset
     int           width;
     int           height;
     int          *cells;        // width*height ints, row-major
-    int           tile_width;   // in pixels; 0: not known (.csv)
+    int           tile_width;   // in pixels; 0: not known (.csv, .vmap)
     int           tile_height;
     unsigned      constants;    // which NAME_WIDTH, ... globals are ours to set
     TilemapAsset *next;

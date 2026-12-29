@@ -3,6 +3,7 @@
 #   - a --#tilemap path is read relative to the source file, not the current directory (the old
 #     code used the current directory and blamed "--#include" in its error message);
 #   - --#tilemap with a Tiled .tmx: layers, errors, the dependency file;
+#   - --#tilemap with a .vmap of tiled2vircon: its size, errors, flip marks, the dependency file;
 #   - malformed --# hints: --#texture/--#sound/--#tilemap/--#include that cannot be read are errors,
 #     a --#title without quotes, a hint without its value and an unknown hint are warnings
 #     (which must not disturb the rest of the parse);
@@ -63,6 +64,30 @@ printf '%s\n%s\n' '--#tilemap M "maps/l.tmx" walls' "$body" > proj/t5.lua; bad t
 printf '%s\n%s\n' '--#tilemap M "maps/m.csv"' '--#tilemap M "maps/l.tmx"' > proj/t6.lua; echo "$body" >> proj/t6.lua; bad tmx_twice 'declared more than once' proj/t6.lua -o t6.asm
 sed 's/infinite="0"/infinite="1"/' proj/maps/l.tmx > proj/maps/inf.tmx
 printf '%s\n%s\n' '--#tilemap M "maps/inf.tmx"' "$body" > proj/t7.lua; bad tmx_infinite 'the map is infinite' proj/t7.lua -o t7.asm
+
+# ---- tilemap from a .vmap of tiled2vircon: raw words, so the hint gives the width (and the height)
+printf '\001\0\0\0\002\0\0\0\003\0\0\0\005\0\0\100\377\377\377\377\0\0\0\200' > proj/maps/g.vmap      # 1, 2, 3, 5 flipped, -1, the lowest number
+vmap() { printf -- '-- x\n%s\n%s\n' "--#tilemap M $2" "$reads" > "proj/$1.lua"; }
+vmap v1 '"maps/g.vmap" 3 -- wide'
+( cd elsewhere && "$bin" --no-build-scripts -MF ../v.d -o ../v1.asm ../proj/v1.lua ) 2>vm1.err || no "vmap: width: $(head -c 300 vm1.err)"
+grep -q 'integer 1, 2, 3, 5, -1, 0x80000000$' v1.asm || no "vmap: its tiles are not in the program"
+grep -q 'MOV  *R0, 2\.0*$' v1.asm || no "vmap: the height is not worked out"
+grep -qF 'flip marks dropped; 1 tiles' vm1.err || no "vmap: no warning for a flip mark"
+grep -qF 'maps/g.vmap' v.d || no "vmap: not in the dependency file"
+cp proj/maps/g.vmap proj/maps/G.VMAP
+vmap v2 '"maps/G.VMAP" 2 3--both'; ok vmap_both proj/v2.lua -o v2.asm
+vmap v3 '"maps/g.vmap"';       bad vmap_nowidth 'does not say how wide the map is' proj/v3.lua -o v3.asm
+grep -qF "has 6 tiles" vmap_nowidth.err || no "vmap: the error does not say how many tiles there are"
+grep -q 'on line 2\|:2\b\|line 2' vmap_nowidth.err || no "vmap: the error is not at the hint's line: $(head -c 300 vmap_nowidth.err)"
+vmap v4 '"maps/g.vmap" 4';     bad vmap_width  'has 6 tiles, not rows of 4' proj/v4.lua -o v4.asm
+vmap v5 '"maps/g.vmap" 3 3';   bad vmap_height 'has 6 tiles, not 3 x 3' proj/v5.lua -o v5.asm
+for size in 0 -3 3x2 3.5 '"walls"' '3 2 1' 99999999999999999999; do
+    vmap v6 "\"maps/g.vmap\" $size"; bad vmap_size 'WIDTH [HEIGHT]' proj/v6.lua -o v6.asm
+done
+printf 'abc' > proj/maps/odd.vmap; : > proj/maps/empty.vmap
+vmap v7 '"maps/odd.vmap" 1';   bad vmap_odd    'is not a .vmap: it has 3 bytes' proj/v7.lua -o v7.asm
+vmap v8 '"maps/empty.vmap" 1'; bad vmap_empty  'is not a .vmap: it has 0 bytes' proj/v8.lua -o v8.asm
+vmap v9 '"maps/none.vmap" 1';  bad vmap_nofile "could not open 'maps/none.vmap'" proj/v9.lua -o v9.asm
 
 # ---- malformed hints
 printf '%s\n%s\n' '--#texture bg x.png' "$body" > h1.lua;  bad hint_unquoted  '--#texture: cannot read the hint' h1.lua -o h1.asm
