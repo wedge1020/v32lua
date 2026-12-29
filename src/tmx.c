@@ -1,5 +1,6 @@
 // tmx.c: see tmx.h. Reads what Tiled writes: layer data as CSV, Base64 (plain, zlib, gzip) or <tile> elements, layers inside of groups too.
 // Tile numbers are those of tiled2vircon: the id minus the map's first id; an empty place (0) becomes 0 as well.
+// At the end, the .vmap files that are made of such a layer.
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -329,3 +330,62 @@ done:
 int tmx_read(const char *path, const char *layer, TmxLayer *out, char *error, size_t size) { return find(path, layer, 0, out, error, size); }
 int tmx_read_index(const char *path, int index, TmxLayer *out, char *error, size_t size) { return find(path, NULL, index, out, error, size); }
 void tmx_free(TmxLayer *l) { free(l->name); free(l->tiles); l->name = NULL; l->tiles = NULL; }
+
+// ---- .vmap: the tiles alone, as little-endian words ----
+#define MOST_TILES 0x100000
+#define CSV_ONLY " (tiled2vircon needs a map whose Tile Layer Format is CSV in Tiled's map properties)"
+
+int vmap_named(const char *path)
+{
+    size_t n = strlen(path);
+    if (n < 5) return 0;
+    for (int i = 0; i < 5; i++) if ((path[n - 5 + (size_t)i] | (i ? 32 : 0)) != ".vmap"[i]) return 0;
+    return 1;
+}
+const char *vmap_size(const char *p, int *width, int *height)
+{
+    int *size[2] = { width, height };
+    *width = *height = 0;
+    for (int i = 0; ; i++) {
+        while (*p == ' ' || *p == '\t' || *p == '\r') p++;
+        if (i == 2 || *p < '0' || *p > '9') return p;
+        long v = 0;
+        for (; *p >= '0' && *p <= '9'; p++) if (v <= MOST_TILES) v = v * 10 + (*p - '0');
+        if (v < 1 || v > MOST_TILES || *p == '.' || *p == '_' || ((*p | 32) >= 'a' && (*p | 32) <= 'z')) return NULL;
+        *size[i] = (int)v;
+    }
+}
+int vmap_read(const char *path, int width, int height, TmxLayer *out, char *error, size_t size)
+{
+    if (error && size) *error = 0;
+    memset(out, 0, sizeof *out);
+    FILE *f = fopen(path, "rb");
+    if (!f) return wrong(error, size, "cannot open \"%s\"", path);
+    long bytes = fseek(f, 0, SEEK_END) ? -1 : ftell(f);
+    int result = -1, count = 0;
+    unsigned char *raw = NULL;
+    if (bytes < 0 || fseek(f, 0, SEEK_SET)) wrong(error, size, "cannot read \"%s\"", path);
+    else if (!bytes || bytes % 4) wrong(error, size, "\"%s\" is not a .vmap: it has %ld bytes, and a .vmap has 4 for each tile", path, bytes);
+    else if (bytes / 4 > MOST_TILES) wrong(error, size, "\"%s\" has more than %d tiles", path, MOST_TILES);
+    else if (count = (int)(bytes / 4), width <= 0)
+        wrong(error, size, "a .vmap does not say how wide the map is: write its width in tiles after the file (\"%s\" has %d tiles)", path, count);
+    else if (height > 0 && (count % width || count / width != height)) wrong(error, size, "\"%s\" has %d tiles, not %d x %d" CSV_ONLY, path, count, width, height);
+    else if (count % width) wrong(error, size, "\"%s\" has %d tiles, not rows of %d" CSV_ONLY, path, count, width);
+    else if (!(raw = malloc((size_t)bytes)) || !(out->tiles = malloc((size_t)count * sizeof *out->tiles)) || !(out->name = calloc(1, 1)))
+        wrong(error, size, "not enough memory");
+    else if (fread(raw, 1, (size_t)bytes, f) != (size_t)bytes) wrong(error, size, "cannot read \"%s\"", path);
+    else result = 0;
+    fclose(f);
+    if (result) { free(raw); tmx_free(out); return result; }
+    out->width = width; out->height = count / width;
+    for (int i = 0; i < count; i++) {
+        const unsigned char *b = raw + 4 * (size_t)i;
+        unsigned v = b[0] | (unsigned)b[1] << 8 | (unsigned)b[2] << 16 | (unsigned)b[3] << 24;
+        // tiled2vircon does not know Tiled's flip marks: 0 is what it makes of a tile with bit 31, and the others stay in the number. They go,
+        // as in put(). A number below 0 is no such tile (another tool may write -1 for an empty place).
+        if (!(v & 0x80000000u) && v & 0x70000000u) { v &= 0x0FFFFFFFu; out->flipped++; }
+        out->tiles[i] = v;
+    }
+    free(raw);
+    return 0;
+}

@@ -140,10 +140,12 @@ Both layers' known gaps are listed in the README roadmap and `doc/PICO8.md`,
   volume, and `V32SYNTH_MUSICVOL` / `V32SYNTH_SFXVOL` must stay neighbours.
   Tests: `testing/synth/`; demo: `demos/synth/`.
 - **`--#tilemap` and `.tmx`**: `src/tmx.c` + `inc/tmx.h` are the reader
-  shared with v32as, v32cc and MEDIAtoVIRCON: change them together. The
+  shared with v32as, v32cc, v32c++, v32csharp, V32BASIC and MEDIAtoVIRCON:
+  change them together. The
   `NAME_WIDTH` ... globals (`src/tilemap.c`) are claimed after the symbol
   pre-pass, only for names the program has not declared.
-- **`--#tilemap` and `.vmap`** (`parse_tilemap_vmap` in `internals.c`): raw
+- **`--#tilemap` and `.vmap`** (`vmap_read` in `src/tmx.c`, called by
+  `parse_tilemap_vmap` in `internals.c`): raw
   little-endian words as `tiled2vircon` writes them, with no size in the file,
   so the hint must give the width. Flip marks left in a number (bits 28-30)
   are dropped with a warning; negative numbers are kept.

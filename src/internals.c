@@ -249,6 +249,28 @@ static char *tilemap_path (const char *filename, const char *name, int src_line)
     return resolved;
 }
 
+// The asset of a layer that tmx.c has read; the layer is freed.
+static TilemapAsset *tilemap_of_layer (TmxLayer *map, const char *filename, const char *name, int src_line)
+{
+    if (map->flipped > 0) {
+        compiler_warning (ERR_SEMANTIC, src_line,
+            "--#tilemap '%s': flip marks dropped; %d tiles", name, map->flipped);
+    }
+
+    TilemapAsset *asset = (TilemapAsset *) calloc (1, sizeof (TilemapAsset));
+    int           count = map->width * map->height;
+    asset->name        = strdup (name);
+    asset->filename    = strdup (filename);
+    asset->width       = map->width;
+    asset->height      = map->height;
+    asset->tile_width  = map->tile_width;
+    asset->tile_height = map->tile_height;
+    asset->cells       = (int *) malloc (sizeof (int) * (size_t) count);
+    for (int i = 0; i < count; i++) asset->cells[i] = (int) map->tiles[i];
+    tmx_free (map);
+    return asset;
+}
+
 // A --#tilemap "level.tmx" ["Layer"]: one layer of a Tiled map, numbered as
 // tiled2vircon does (tmx.c); layer NULL is the map's first tile layer.
 TilemapAsset *parse_tilemap_tmx (const char *filename, const char *name, const char *layer, int src_line)
@@ -261,103 +283,24 @@ TilemapAsset *parse_tilemap_tmx (const char *filename, const char *name, const c
         compiler_error (ERR_SEMANTIC, src_line, "--#tilemap '%s': %s", name, error);
     }
     free (resolved);
-    if (map.flipped > 0) {
-        compiler_warning (ERR_SEMANTIC, src_line,
-            "--#tilemap '%s': flip marks dropped; %d tiles", name, map.flipped);
-    }
-
-    TilemapAsset *asset = (TilemapAsset *) calloc (1, sizeof (TilemapAsset));
-    int           count = map.width * map.height;
-    asset->name        = strdup (name);
-    asset->filename    = strdup (filename);
-    asset->width       = map.width;
-    asset->height      = map.height;
-    asset->tile_width  = map.tile_width;
-    asset->tile_height = map.tile_height;
-    asset->cells       = (int *) malloc (sizeof (int) * (size_t) count);
-    for (int i = 0; i < count; i++) asset->cells[i] = (int) map.tiles[i];
-    tmx_free (&map);
-    return asset;
+    return tilemap_of_layer (&map, filename, name, src_line);
 }
 
-// A --#tilemap "ground.vmap" WIDTH [HEIGHT]: a layer as tiled2vircon writes it,
-// one little-endian 32-bit word per tile, row by row, and nothing else. The
-// file does not say how wide the map is, so the hint does; a width or height
-// of 0 is one the hint left out.
-//
-// tiled2vircon does not know Tiled's flip marks (bits 28-31 of a tile): it
-// makes 0 of a tile with bit 31, and keeps the others in the number. Those are
-// dropped here, as for a .tmx. A negative number is no such tile (another tool
-// may write -1 for an empty place) and stays.
+// A --#tilemap "ground.vmap" WIDTH [HEIGHT]: a layer as tiled2vircon writes it
+// (vmap_read in tmx.c). The file does not say how wide the map is, so the hint
+// does; a width or height of 0 is one the hint left out.
 TilemapAsset *parse_tilemap_vmap (const char *filename, const char *name, int width, int height, int src_line)
 {
-    char *resolved = tilemap_path (filename, name, src_line);
-    FILE *f        = fopen (resolved, "rb");
-    long  size     = -1;
-    if (f != NULL && fseek (f, 0, SEEK_END) == 0) size = ftell (f);
-    if (size < 0 || fseek (f, 0, SEEK_SET) != 0) {
-        compiler_error (ERR_SEMANTIC, src_line, "--#tilemap '%s': cannot read '%s'", name, resolved);
-    }
-    if (size == 0 || size % 4 != 0) {
-        compiler_error (ERR_SEMANTIC, src_line,
-            "--#tilemap '%s': '%s' is not a .vmap: it has %ld bytes, and a .vmap has 4 for each tile",
-            name, filename, size);
-    }
-    if (size / 4 > 0x100000) {
-        compiler_error (ERR_SEMANTIC, src_line,
-            "--#tilemap '%s': '%s' has more than %d tiles", name, filename, 0x100000);
-    }
+    TmxLayer map;
+    char     error[512];
+    char    *resolved = tilemap_path (filename, name, src_line);
 
-    int count = (int) (size / 4);
-    if (width == 0) {
-        compiler_error (ERR_SEMANTIC, src_line,
-            "--#tilemap '%s': a .vmap does not say how wide the map is; write its width in tiles after "
-            "the path: --#tilemap %s \"%s\" WIDTH ('%s' has %d tiles)",
-            name, name, filename, filename, count);
+    if (vmap_read (resolved, width, height, &map, error, sizeof (error)) != 0) {
+        compiler_error (ERR_SEMANTIC, src_line, "--#tilemap '%s': %s%s", name, error,
+            strstr (error, "how wide") != NULL ? "; --#tilemap NAME \"ground.vmap\" WIDTH [HEIGHT]" : "");
     }
-    if (count % width != 0 || (height != 0 && count / width != height)) {
-        char want[64];
-        if (height != 0) snprintf (want, sizeof (want), "%d x %d", width, height);
-        else             snprintf (want, sizeof (want), "rows of %d", width);
-        compiler_error (ERR_SEMANTIC, src_line,
-            "--#tilemap '%s': '%s' has %d tiles, not %s (tiled2vircon needs a map whose Tile Layer "
-            "Format is CSV in Tiled's map properties)", name, filename, count, want);
-    }
-
-    unsigned char *raw   = (unsigned char *) malloc ((size_t) size);
-    TilemapAsset  *asset = (TilemapAsset *) calloc (1, sizeof (TilemapAsset));
-    int           *cells = (int *) malloc (sizeof (int) * (size_t) count);
-    if (raw == NULL || asset == NULL || cells == NULL) {
-        compiler_error (ERR_INTERNAL, src_line, "Out of memory reading '%s'", resolved);
-    }
-    if (fread (raw, 1, (size_t) size, f) != (size_t) size) {
-        compiler_error (ERR_SEMANTIC, src_line, "--#tilemap '%s': cannot read '%s'", name, resolved);
-    }
-    fclose (f);
     free (resolved);
-
-    int flipped = 0;
-    for (int i = 0; i < count; i++) {
-        const unsigned char *b = raw + 4 * (size_t) i;
-        unsigned v = b[0] | (unsigned) b[1] << 8 | (unsigned) b[2] << 16 | (unsigned) b[3] << 24;
-        if ((v & 0x80000000u) == 0 && (v & 0x70000000u) != 0) {
-            v &= 0x0FFFFFFFu;
-            flipped++;
-        }
-        cells[i] = (int) v;
-    }
-    free (raw);
-    if (flipped > 0) {
-        compiler_warning (ERR_SEMANTIC, src_line,
-            "--#tilemap '%s': flip marks dropped; %d tiles", name, flipped);
-    }
-
-    asset->name     = strdup (name);
-    asset->filename = strdup (filename);
-    asset->width    = width;
-    asset->height   = count / width;
-    asset->cells    = cells;
-    return asset;
+    return tilemap_of_layer (&map, filename, name, src_line);
 }
 
 TilemapAsset *parse_tilemap_csv (const char *filename, const char *name, int src_line)
