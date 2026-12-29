@@ -266,7 +266,8 @@ jobs:
       # make is BSD make; gmake is a package), so the sources are compiled
       # directly, with the same flags and files src/Makefile uses: the
       # committed parser.c/lexer.c, src/node/ and src/intrinsics/ (not the
-      # unused vsnd_generator.c, which src/Makefile leaves out too), and
+      # unused vsnd_generator.c, which src/Makefile leaves out too; v32tone.c
+      # is a program of its own, built after it), and
       # runtime_embed.S, assembled from inside src/ because its .incbin
       # paths are relative to it. Haiku keeps libm in libroot (no -lm).
       # The smoke test runs here, where the binary can run.
@@ -279,12 +280,13 @@ jobs:
           if [ "$(uname -s)" = Haiku ]; then LIBM=; else LIBM=-lm; fi
           mkdir -p bin
           cd src
-          SRCS=$(ls *.c | grep -v '^vsnd_generator\.c$')
+          SRCS=$(ls *.c | grep -v -e '^vsnd_generator\.c$' -e '^v32tone\.c$')
           $CC -Wall -Wextra -O2 -I../inc -DYYDEBUG=1 \
               $SRCS node/*.c intrinsics/*.c runtime_embed.S \
               -o ../bin/${{ env.PROJECT_NAME }} $LIBM
+          $CC -Wall -Wextra -O2 -I../inc v32tone.c v32synth.c -o ../bin/v32tone $LIBM
           cd ..
-          strip bin/${{ env.PROJECT_NAME }}
+          strip bin/${{ env.PROJECT_NAME }} bin/v32tone
           sh scripts/smoke_test.sh bin/${{ env.PROJECT_NAME }} lib "${{ env.VERSION }}"
 
       # --- SMOKE TEST (NATIVE BUILDS) ---
