@@ -226,6 +226,12 @@ archivos de `--#include` en `include/v32lua` junto a sí mismo cuando no
 los encuentra en ningún otro sitio, así que un zip descomprimido encuentra
 su biblioteca esté donde esté.
 
+**Zips de publicación en tu propio ordenador.** `make release-build` crea el zip de publicación de este sistema, lo
+prueba y lo deja en `build/dist/`, como el flujo de trabajo de publicación; `make release-upload` lo añade a la
+versión publicada en GitHub, con su suma de comprobación (pregunta antes, y necesita `gh`). Sirve para cuando GitHub
+no tiene un Mac libre: los zips de macOS del flujo de trabajo son opcionales. En un Mac, `MAC_ARCH=x86_64` o `arm64`
+crea el del otro tipo. `make archive` también copia estos zips a `../`.
+
 `make install`, en cambio, copia solo el binario a `~/bin`. Los valores
 por defecto de la compilación con el Makefile (el directorio de la
 biblioteca, las frecuencias de muestreo y los puertos de mando por

@@ -107,6 +107,7 @@ bin/$(TARGET):
 
 # Clean both the build files in src/ and the generated assembly in testing/
 clean:
+	rm -rf build/release build/dist
 	rm -f err.txt put/* *.zip *.patch ../v32lua-project.zip ../v32lua-project-[0-9]*.zip
 	$(MAKE) -C src clean
 	$(MAKE) -C testing clean
@@ -260,6 +261,22 @@ put: context
 		cp "$$file" "put/node_$$(basename "$$file")"; \
 	done
 
-archive: clean
-	zip -r ../v32lua-project-$(shell echo '$(VERSION)' | cut -c1-8).zip CMakeLists.txt cmake demos doc inc lib Makefile man README.* scripts src tests testing tools .github .gitignore *.md \
+# make release-build: this system's release zip, as the release workflow makes it, tried out; into build/dist. It builds a copy of the sources, so
+# bin/ stays as it is. make release-upload: into that release on GitHub, with its checksum (needs gh). For when GitHub has no Mac, for example; on a
+# Mac, MAC_ARCH=x86_64 or arm64 is the other kind. See scripts/release-build.sh and scripts/release-upload.sh
+.PHONY: release-build release-upload keep-release
+release-build:
+	@MAKE="$(MAKE)" sh scripts/release-build.sh
+release-upload:
+	@sh scripts/release-upload.sh $(FILES)
+# for make archive: this version's release zips go beside the archive, before `make clean` deletes them
+keep-release: | $(filter release-build,$(MAKECMDGOALS))
+	@for z in build/dist/v32lua-$(VERSION)-*.zip; do \
+	    [ -f "$$z" ] || continue; n=$${z##*/}; \
+	    cp -p "$$z" "../$$n.part" && mv -f "../$$n.part" "../$$n" || exit 1; echo "copied ../$$n"; \
+	done
+
+archive: keep-release
+	@$(MAKE) --no-print-directory clean
+	zip -r ../v32lua-project-$(shell echo '$(VERSION)' | cut -c1-8).zip CMakeLists.txt cmake demos doc inc lib Makefile man README.* scripts src tests testing tools .github .gitignore *.md $(wildcard LICENSE _config.yml) \
 	    -x '*.zip' '*.patch' '*.DS_Store' 'build/*'

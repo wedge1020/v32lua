@@ -1,5 +1,14 @@
 # Changelog
 
+## 20270101-release
+- **`make release-build`** makes this system's release zip in `build/dist`, from a copy of the sources, and tries it out; **`make release-upload`** puts it
+  into the release on GitHub with its checksum. Scripts: `scripts/release-build.sh`, `scripts/release-upload.sh`.
+- `make archive` copies this version's release zips from `build/dist` to `../` before it cleans.
+- `make archive` stores `LICENSE` too: a release zip built from a snapshot lacked it.
+- `scripts/stage_package.sh` lays out the release zip, for the workflow and for `make release-build`.
+- Release workflow: the macOS zips are optional. They are made by a job of its own (`make release-build`) that the release does not wait for, and join the
+  release when GitHub had a Mac; `with_macos` turns it off. When something else fails, the release is still made, as a draft whose text says what is missing.
+
 ## 20261229-dev
 - **`--#tilemap` reads the `.vmap` files of `tiled2vircon`: `--#tilemap NAME "ground.vmap" WIDTH [HEIGHT]`.** A `.vmap` holds only the tile numbers (one 32-bit word each), not the size, so the hint gives the width in tiles; the height is worked out, or checked if given. A missing width, a size the tiles don't fill and a file that is no `.vmap` are errors at the hint's line. The numbers are those of the same layer read from the `.tmx`; `tilemap.get/set/render`, `NAME_WIDTH` / `NAME_HEIGHT` and the `-MD` / `-MF` files work as before (no `NAME_TILE_WIDTH` / `NAME_TILE_HEIGHT`: the file does not say). `tiled2vircon` leaves Tiled's vertical and diagonal flip marks in the number; they are dropped with a warning, as for a `.tmx` (it makes 0 of a tile flipped horizontally, which cannot be undone). The reader is in `src/tmx.c` / `inc/tmx.h` now, shared with v32as, v32cc, v32c++, v32csharp, V32BASIC and MEDIAtoVIRCON, which take a `.vmap` too. `src/ast.c`, `src/internals.c`, `src/tmx.c`, `inc/tmx.h`. Tests: `testing/api/12_tilemap_vmap.lua`, `tests/hints/hints.sh`. Docs: API, USAGE, README, man page (en/es/fr).
 - Fix: a tile of -2147483648 in a `--#tilemap` is written as `0x80000000`; the stock assembler refuses the decimal. `src/tilemap.c`.

@@ -217,6 +217,11 @@ compiler looks for `--#include` files in `include/v32lua` next to itself
 when they are found nowhere else, so an unpacked zip finds its library
 wherever it is.
 
+**Release zips on your own computer.** `make release-build` makes this system's release zip, tests it and puts it in
+`build/dist/`, as the release workflow does; `make release-upload` adds it to the release on GitHub, with its checksum
+(it asks first, and needs `gh`). This is for when GitHub has no Mac free: the workflow's macOS zips are optional. On a
+Mac, `MAC_ARCH=x86_64` or `arm64` makes the other kind. `make archive` copies these zips to `../` too.
+
 `make install` instead copies just the binary to `~/bin`. The Makefile
 build's defaults (the library directory, the default sample rates and
 gamepad ports, ...) live in [`inc/config.h`](inc/config.h); change one
