@@ -177,7 +177,7 @@ jobs:
             arch: x86_64
             os-runner: ubuntu-latest
             vm-arch: x86-64
-            vm-version: 'r1beta5'
+            vm-version: 'r1beta6'
             optional: true
 
     steps:
@@ -247,7 +247,7 @@ jobs:
       # inside it (the checkout is synced in, and bin/ back out).
       - name: Start Virtual Machine (OpenBSD / Haiku)
         if: matrix.os == 'openbsd' || matrix.os == 'haiku'
-        uses: cross-platform-actions/action@v1.4.0
+        uses: cross-platform-actions/action@v1.9.0
         with:
           operating_system: ${{ matrix.os }}
           architecture: ${{ matrix.vm-arch }}
@@ -411,6 +411,8 @@ jobs:
         shell: bash
         env:
           NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           ls artifacts/*.zip || { echo "::error::no package was built: there is nothing to release"; exit 1; }
           : > problems.txt
@@ -422,6 +424,18 @@ jobs:
           for job in $(jq -r 'to_entries[] | select(.value.result != "success") | .key' <<< "$NEEDS"); do
             echo "::error::the job '$job' failed"; echo "- the job \`$job\` failed: see the run in Actions" >> problems.txt
           done
+          # Where the tag goes: at the commit that was built. But GitHub refuses that to this token (403) when the default branch has other workflow files
+          # by now, pushed while this ran. Then it goes to the last commit there: the same program, if only .github/ and texts are different
+          target=$GITHUB_SHA
+          CHANGED=$(for c in "$GITHUB_SHA...$BRANCH" "$BRANCH...$GITHUB_SHA"; do gh api "repos/$GITHUB_REPOSITORY/compare/$c" --jq '.files[].filename' || true; done)
+          if grep -q '^\.github/workflows/' <<< "$CHANGED"; then
+            target=$(gh api "repos/$GITHUB_REPOSITORY/commits/$BRANCH" --jq .sha)
+            echo "::warning::the workflow files on $BRANCH have changed since this run began: the tag goes to $target, not to $GITHUB_SHA"
+            if grep -v -e '^\.github/' -e '\.md$' -e '^$' <<< "$CHANGED"; then
+              echo "- the tag would be at a newer commit ($target) than the packages were built from ($GITHUB_SHA), and the sources are different" >> problems.txt
+            fi
+          fi
+          echo "target=$target" >> "$GITHUB_OUTPUT"
           if [ -s problems.txt ]; then echo "complete=false" >> "$GITHUB_OUTPUT"; else echo "complete=true" >> "$GITHUB_OUTPUT"; fi
 
       - name: Write the Checksums and the Release Text
@@ -438,7 +452,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ needs.version.outputs.version }}
-          target_commitish: ${{ github.sha }}
+          target_commitish: ${{ steps.check.outputs.target }}
           name: "${{ env.PROJECT_NAME }} Release v${{ needs.version.outputs.version }}"
           body_path: release-notes.md
           draft: ${{ !inputs.publish_release || steps.check.outputs.complete != 'true' }}

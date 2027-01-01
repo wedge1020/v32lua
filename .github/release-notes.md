@@ -48,7 +48,7 @@ Pick the zip for your system: `v32lua-@VERSION@-<os>-<arch>.zip`.
 | Windows | x86_64, arm64 |
 | macOS | x86_64 (Intel), arm64 (Apple silicon), once they are built: GitHub does not always have a Mac free |
 | Linux | x86_64, arm64, armv7 and armv8 (Raspberry Pi) |
-| OpenBSD, Haiku | included when their (optional) builds succeeded |
+| OpenBSD 7.9, Haiku R1/beta6 | included when their (optional) builds succeeded |
 
 Each zip unpacks straight into your `v32tools` folder (`/usr/local/Vircon32/v32tools`, or `C:\Program Files\Vircon32\v32tools` on Windows) and holds `v32lua`, `v32tone`, its `--#include` library, the documents and the manual page. Check a download against `SHA256SUMS.txt`. You also need the Vircon32 DevTools on your `PATH` to assemble and pack cartridges.
 
